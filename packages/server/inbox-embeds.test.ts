@@ -66,6 +66,20 @@ describe("disabled Inbox embed documents", () => {
     expect((await fetch(at(server, "/api/inbox/health"))).status).toBe(200);
   });
 
+  test("rendered HTML comments cannot register or read a document", async () => {
+    const server = await start();
+    const root = "/api/inbox/embed-pages";
+    const stored = await fetch(at(server, root), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ html: "<p>Test document</p>" }),
+    });
+    expect(stored.status).toBe(404);
+    for (const method of ["GET", "HEAD"]) {
+      expect((await fetch(at(server, `${root}/${"a".repeat(32)}`), { method })).status).toBe(404);
+    }
+  });
+
   test("disabled paths refuse every method and do not parse the request body", async () => {
     const embeds = createInboxEmbeds({ json: (body, status = 200) => Response.json(body, { status }) });
     for (const path of ["/api/inbox/embeds", `/api/inbox/embeds/${"b".repeat(32)}`, "/api/inbox/embeds/nested/page"]) {
