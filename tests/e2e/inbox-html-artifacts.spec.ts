@@ -87,7 +87,7 @@ const TRACKED_PAGE = [
   `<div style="height:80px;border-radius:10px;background:#eef3f6 url(${TRACKER}/bg.png?seen=grid) center/cover"></div>`,
 ].join('\n');
 
-test('an html block is an artifact: the count, the grid, opened big with its tools, a comment there, a pin, the wall, a phone', async ({ browserName }) => {
+test('an html block is an artifact: the count, the grid, opened as source, a pin, the wall, a phone', async ({ browserName }) => {
   test.skip(browserName !== 'chromium', 'Chromium draws the proof');
   expect(existsSync(binary), `build the binary first: ${binary}`).toBe(true);
   mkdirSync(shotsDir, { recursive: true });
@@ -169,14 +169,11 @@ test('an html block is an artifact: the count, the grid, opened big with its too
     const ledgerTile = watch.locator('[data-artifacts-view] [data-artifact-tile]');
     await expect(ledgerTile).toHaveCount(1, { timeout: 20_000 });
     await expect(ledgerTile).toContainText('Ledger · export');
-    const tileFrame = watch.locator('[data-artifacts-view] [data-face="html-block"] iframe');
-    await expect(tileFrame).toHaveAttribute('sandbox', '');
-    await expect(tileFrame).toHaveAttribute('srcdoc', /^<meta http-equiv="x-dns-prefetch-control" content="off">/);
+    await expect(watch.locator('[data-artifacts-view] [data-face="html-block"] iframe')).toHaveCount(0);
     await watch.waitForTimeout(2000);
     await watch.goto(`${url}#artifacts`);
     await expect(watch.locator('[data-wall-artifact]').filter({ hasText: 'Ledger · export' })).toHaveCount(1, { timeout: 20_000 });
     await watch.waitForTimeout(2000);
-    // Nothing reached the host; whatever the tile's page asked for, the window's policy stopped in the browser.
     expect(reached).toEqual([]);
     await expect.poll(() => asked.filter((asking) => !stopped.includes(asking))).toEqual([]);
     await guard.close();
@@ -188,21 +185,10 @@ test('an html block is an artifact: the count, the grid, opened big with its too
     const button = page.locator('[data-artifacts-button]');
     // The picture and the two blocks.
     await expect(button).toHaveAttribute('aria-label', 'Artifacts, 3', { timeout: 20_000 });
-    // The blocks in the message, as they always were: live, with Code, Full screen and the pen.
     const body = page.locator(`[data-message-id="${sent.message_id}"]`);
-    const inline = body.locator('figure[data-html-embed]');
-    await expect(inline).toHaveCount(2);
-    await expect(inline.first()).toHaveAttribute('data-html-embed-phase', 'ready', { timeout: 20_000 });
-    expect(await inline.first().locator('figcaption button').evaluateAll((buttons) => buttons.map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim()))).toEqual(['Code', 'Full screen', 'Annotate']);
+    await expect(body.locator('figure[data-html-embed]')).toHaveCount(0);
+    await expect(body.locator('code').filter({ hasText: 'Harbor · berth plan' })).toBeVisible();
     await shot(page, '01-thread-with-count-desktop');
-    // The block's own Full screen, unchanged, to set beside the one opened from Artifacts (03).
-    await inline.first().locator('[data-html-embed-full]').click();
-    const popout = page.locator('[data-popout]');
-    await expect(popout).toBeVisible();
-    await expect(page.locator('[data-html-embed-open]')).toHaveCount(0);
-    await shot(page, '01b-inline-full-screen-desktop');
-    await popout.getByRole('button', { name: 'Close', exact: true }).click();
-    await expect(popout).toHaveCount(0);
 
     await button.click();
     const tiles = page.locator('[data-artifacts-view] [data-artifact-tile]');
@@ -216,32 +202,12 @@ test('an html block is an artifact: the count, the grid, opened big with its too
     }
     await shot(page, '02-grid-with-html-tiles-desktop');
 
-    // The tile opens the block's own page, big, with its tools; never the file viewer.
     await tiles.nth(1).click();
-    const big = page.locator('[data-html-embed-open]');
-    await expect(big).toBeVisible();
-    await expect(big.locator('figure[data-html-embed]')).toHaveAttribute('data-html-embed-phase', 'ready', { timeout: 20_000 });
+    const big = page.locator('[data-html-artifact-source]');
+    await expect(big.locator('code')).toHaveText(BERTH_PLAN);
+    await expect(big.locator('iframe, [data-html-embed-annotate]')).toHaveCount(0);
     await expect(page.locator('[data-attachment-pane]')).toHaveCount(0);
-    const pen = big.locator('[data-html-embed-annotate]');
-    await expect(pen).toHaveAccessibleName('Annotate');
-    await expect(big.locator('[data-html-embed-code]')).toBeVisible();
-    await expect(big.locator('[data-html-embed-full]')).toHaveCount(0);
     await shot(page, '03-block-open-from-grid-desktop');
-
-    // A comment on an element, as under the block in the text.
-    await pen.click();
-    await expect(pen).toHaveAttribute('aria-pressed', 'true');
-    const annotatable = big.locator('[data-html-embed-annotatable] iframe');
-    await expect(annotatable).toHaveAttribute('sandbox', 'allow-scripts allow-forms');
-    const frame = (await (await annotatable.elementHandle())!.contentFrame())!;
-    await frame.locator('#b2').click();
-    const composer = page.locator('[data-comment-popover] textarea');
-    await expect(composer).toBeVisible();
-    await composer.fill('Hold B2 for the Quill Star until the tide check.');
-    await shot(page, '04-comment-in-the-open-block-desktop');
-    await composer.press('ControlOrMeta+Enter');
-    await expect(page.locator('[data-comment-popover]')).toHaveCount(0);
-    await expect(frame.locator('[data-plannotator-marker]')).toHaveCount(1);
 
     // Closing comes back to the grid, on the tile.
     await big.getByRole('button', { name: 'Close', exact: true }).click();
@@ -255,10 +221,6 @@ test('an html block is an artifact: the count, the grid, opened big with its too
     await expect(page.locator('[data-artifacts-group="pinned"]')).toContainText('Harbor · berth plan');
     await shot(page, '05-html-block-pinned-desktop');
 
-    // The same block in the text holds the comment made big.
-    await page.goto(`${url}#thread=${sent.thread_id}`);
-    await expect(inline.first()).toHaveAttribute('data-html-embed-comments', /\S/, { timeout: 20_000 });
-
     await page.goto(`${url}#artifacts`);
     const wall = page.locator('[data-wall-artifact]');
     // The harbor thread's three and the ledger page.
@@ -269,8 +231,7 @@ test('an html block is an artifact: the count, the grid, opened big with its too
     // The Wall's tile opens the same, over its thread; closing goes back to the Wall.
     await wall.filter({ hasText: 'HTML block' }).locator('.ib-wall-tile').click();
     await expect(big).toBeVisible({ timeout: 20_000 });
-    await expect(big.locator('figure[data-html-embed]')).toHaveAttribute('data-html-embed-phase', 'ready', { timeout: 20_000 });
-    await expect(big.locator('[data-html-embed-annotate]')).toBeVisible();
+    await expect(big.locator('code')).toHaveText(TIDE_CHART);
     await shot(page, '07-block-open-from-wall-desktop');
     await big.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(big).toHaveCount(0);
@@ -285,9 +246,8 @@ test('an html block is an artifact: the count, the grid, opened big with its too
     await expect(smallTiles).toHaveCount(3, { timeout: 20_000 });
     await shot(small, '08-grid-phone');
     await smallTiles.filter({ hasText: 'HTML block' }).tap();
-    const smallBig = small.locator('[data-html-embed-open]');
-    await expect(smallBig.locator('figure[data-html-embed]')).toHaveAttribute('data-html-embed-phase', 'ready', { timeout: 20_000 });
-    await expect(smallBig.locator('[data-html-embed-annotate]')).toBeVisible();
+    const smallBig = small.locator('[data-html-artifact-source]');
+    await expect(smallBig.locator('code')).toHaveText(TIDE_CHART);
     await shot(small, '09-block-open-phone');
     await smallBig.getByRole('button', { name: 'Close', exact: true }).tap();
     await expect(smallBig).toHaveCount(0);
@@ -297,16 +257,6 @@ test('an html block is an artifact: the count, the grid, opened big with its too
     await phone.close();
     expect(smallWeb).toEqual([]);
 
-    // Send: the comment made big is the text's block's, as one made under it.
-    await page.goto(`${url}#thread=${sent.thread_id}`);
-    await page.locator('section.ib-pane .ib-pfoot').getByRole('button', { name: /^Reply$|Edit draft$/ }).first().click();
-    await page.locator('.ib-rbox textarea').fill('One note on the berths.');
-    await page.locator('section.ib-pane').getByRole('button', { name: 'Send', exact: true }).click();
-    await expect(page.locator('.ib-rbox')).toHaveCount(0);
-    const reply = await agent.nextReply(sent.thread_id as string, 40);
-    const feedback = reply.body as string;
-    expect(feedback).toMatch(/HTML block 1 in the message, lines \d+–\d+/);
-    expect(feedback).toContain('Hold B2 for the Quill Star until the tide check.');
     expect(web).toEqual([]);
     await context.close();
   } finally {

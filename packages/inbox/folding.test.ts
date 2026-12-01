@@ -313,17 +313,6 @@ test('keptFirstWords holds no more than its character cap, however many long bod
   expect(keptFirstWordsChars()).toBe(before);
 });
 
-test("an agent's message with a run or secret card stays open, like one with a pick not sent", () => {
-  const card = [':::run', 'Check', '```', 'ls', '```', ':::'].join('\n');
-  const messages = [msg('m1', AGENT, 1), msg('m2', AGENT, 2, { body: card }), msg('m3', PERSON, 3, { body: 'Command you asked the person to run' }), msg('m4', AGENT, 4), msg('m5', PERSON, 5)];
-  const plan = planFolds(messages, new Set(), 9);
-  expect(plan.folded.has('m2')).toBe(false);
-  expect(plan.folded.has('m1')).toBe(true);
-  expect(plan.folded.has('m3')).toBe(true);
-  // A person's message quoting a block is not a card.
-  expect(planFolds([msg('m1', AGENT, 1), msg('m2', PERSON, 2, { body: card }), msg('m3', AGENT, 3)], new Set(), 9).folded.has('m2')).toBe(true);
-});
-
 test("questions Mark read closed leave a folded line with no open count, as the thread's foot button has none; an open one still counts", () => {
   const ask = (key: string, state: 'open' | 'closed') => ({ key, prompt: key, kind: 'single', state, orphaned: false, answer: null, set_aside_at: state === 'closed' ? '2026-10-10T11:00:00.000Z' : null }) as never;
   const openCount = (message: InboxMessageWire) => holdingsOf(message, { delivered: false }).find((h) => h.kind === 'open')?.count ?? 0;

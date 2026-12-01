@@ -4,7 +4,7 @@
  * stopped there (`inboxUrl`'s forward). The window reads this Inbox's ships and every linked machine's that takes
  * them (its `ships` mark): a Reviews row shows ship mode whichever computer ships its pull request, and Ship's list
  * offers every computer's agents. `event: ships` from this Inbox says its ships changed (eventFrames.ts emits it here,
- * as `event: runs`); a linked machine's are read again with the Reviews list, on focus, and while one is active.
+ * as other live Inbox events); a linked machine's are read again with the Reviews list, on focus, and while one is active.
  *
  * One read per computer at a time, kept for the window: the Reviews list and an open thread draw from the same reads.
  */

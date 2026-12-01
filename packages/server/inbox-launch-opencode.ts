@@ -16,7 +16,7 @@ import { launchNoteText, writeLaunchNote, type LaunchAvailability, type LaunchHo
 import { createOpenCodePermissions, OPENCODE, OPENCODE_NAME, type OpenCodePermissionAsked } from "./inbox-launch-opencode-permission";
 import { readOpenCodeListsOnServer, type OpenCodeListAnswers } from "./inbox-opencode-list-server";
 import { sweepOpenCodeListLeftovers } from "./inbox-opencode-list-sweep";
-import { loginEnvCredentials, redactSecrets } from "./inbox-secrets";
+import { loginEnvCredentials, redactSecrets } from "./inbox-credential-redaction";
 import { openCodeConfigFiles } from "./inbox-restart";
 
 export { OPENCODE, OPENCODE_NAME };

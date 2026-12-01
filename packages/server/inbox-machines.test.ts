@@ -998,6 +998,42 @@ describe("the tailnet door with Phones off, in process", () => {
     }
   }, 60_000);
 
+  test("the linked-machine forward does not reach an upstream peer's Run or Secret routes", async () => {
+    const dataDir = scratch("plannotator-machines-removed-routes-");
+    const farCalls: string[] = [];
+    const peer = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      idleTimeout: 0,
+      fetch(req) {
+        const route = new URL(req.url).pathname.replace("/api/inbox/device/", "");
+        if (route === "health") return Response.json({ ok: true, inbox_id: OTHER, machine_links: 1, version: "peer" });
+        if (route === "events") return new Response(new ReadableStream({ start: (c) => c.enqueue(new TextEncoder().encode('event: hello\ndata: {"cursor":0}\n\n')) }), { headers: { "Content-Type": "text/event-stream" } });
+        if (route === "threads") return Response.json({ cursor: 0, sections: [], projects: [] });
+        farCalls.push(route);
+        return Response.json({ legacy: true });
+      },
+    });
+    const link = { id: OTHER, name: "Mini", token: "tok_x", transport: { kind: "tailnet", url: `http://127.0.0.1:${peer.port}` }, device_id: null, linked_at: "2026-10-30T00:00:00Z" };
+    mkdirSync(join(dataDir, "inbox"), { recursive: true });
+    writeFileSync(join(dataDir, "inbox", "machines.json"), JSON.stringify({ v: 1, self: { id: "ibx_01K00000000000000000000001" }, links: [link] }), { mode: 0o600 });
+    const inbox = await startInboxServer({ dataDir, binaryPath: null, phones: false, tailscale: scriptedTailscale().run });
+    try {
+      const base = `http://127.0.0.1:${inbox.port}/api/inbox/m/${OTHER}`;
+      expect((await fetch(`${base}/threads`)).status).toBe(200);
+      for (const method of ["GET", "POST"]) {
+        for (const action of ["run", "secret", "%72un", "%73ecret"]) {
+          const response = await fetch(`${base}/messages/msg_far/${action}`, { method });
+          expect(response.status).toBe(404);
+        }
+      }
+      expect(farCalls.filter((route) => route.startsWith("messages/msg_far/"))).toEqual([]);
+    } finally {
+      inbox.stop();
+      peer.stop(true);
+    }
+  });
+
   test("a peer can never take this Inbox's ids: its rows naming them are dropped, and no route to them is forwarded (active, archived, pinned)", async () => {
     const dataDir = scratch("plannotator-machines-own-ids-");
     // This Inbox's own threads: one active, one archived, one pinned.

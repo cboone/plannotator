@@ -301,8 +301,7 @@ import { withRexMark, withRexStatus } from "./inbox-rex-status";
 import { createInboxAgentStatusSetting } from "./inbox-agent-status-setting";
 import { createInboxCodexAccount } from "./inbox-codex-account";
 import type { LaunchHost, LaunchHostContext } from "./inbox-launch-host";
-import { createLoginEnv, launchPlainEnv } from "./inbox-launch-env";
-import { createInboxRunSetup } from "./inbox-run-setup";
+import { createLoginEnv } from "./inbox-launch-env";
 import { createInboxReplyDrafts } from "./inbox-reply-drafts";
 import { createInboxCommentDrafts } from "./inbox-comment-drafts";
 import { mergeDecisions } from "./inbox-decisions-merged";
@@ -1422,8 +1421,6 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
   const threadPullLiveListeners = new Set<(threadIds: readonly string[]) => void>();
   /** A ship changed (inbox-ship-watch.ts): the windows' streams say `event: ships` and each reads the ships again. */
   const shipListeners = new Set<() => void>();
-  // A `:::run` card's state changed (a run started, ended or was stopped; a secret saved or removed: null, every card).
-  const runStateListeners = new Set<(messageIds: readonly string[] | null) => void>();
   /** How the list's rows look was saved (config.json `inboxRows`): the windows' streams say `event: rows`. */
   const rowsListeners = new Set<(rows: readonly InboxRowsOption[], rev: number, last: { prev: readonly InboxRowsOption[] | null; by: InboxRowsBy | null }) => void>();
   /** The sound's settings were saved (config.json `inboxSound`): the windows' streams say `event: sound`, so a window in the background rings by the new choice at once. */
@@ -4720,10 +4717,6 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
         // A ship changed (started, stopped, the watch saw a change, the agent logged a step): the ships are read again. Windows only.
         const onShips = () => send(`event: ships\ndata: {}\n\n`);
         if (windowId) shipListeners.add(onShips);
-        // A run card's state changed here (any window's press, a phone's, a run ending): the cards showing it read
-        // again, so a window polls only while a command it shows is running. Windows only (additive).
-        const onRunState = (messageIds: readonly string[] | null) => send(`event: runs\ndata: ${JSON.stringify(messageIds ? { message_ids: messageIds } : { all: true })}\n\n`);
-        if (windowId) runStateListeners.add(onRunState);
         // A thread's canvas changed, or the server asks a window to draw (inbox-canvas.ts). Windows, and a linked machine
         // that asks (`canvas=1`, mark `canvas`): its windows show this computer's threads' canvases and draw for its agents.
         const stopCanvas = windowId || url.searchParams.get("canvas") === "1" ? canvas.listen((event, data) => canvasCap.on() && send(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)) : null;
@@ -4808,7 +4801,6 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
           snoozeListeners.delete(onSnoozes);
           threadPullLiveListeners.delete(onThreadPullsLive);
           shipListeners.delete(onShips);
-          runStateListeners.delete(onRunState);
           stopCanvas?.();
           rowsListeners.delete(onRows);
           soundListeners.delete(onSound);
@@ -5627,7 +5619,7 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
   // The plain env launch finds agents on: this Inbox's own, or a sandboxed test's fakes.
   const launchOwnEnv = (): Readonly<Record<string, string | undefined>> =>
     process.env.PLANNOTATOR_TEST_SANDBOX ? { HOME: join(dataDir, "agents-home"), PATH: process.env.PLANNOTATOR_TEST_LAUNCH_PATH ?? "" } : process.env;
-  // The person's login-shell env: a launch's, and a `:::run` command's (inbox-run-routes.ts).
+  // The person's login-shell environment for agent launches.
   const loginEnv = process.env.PLANNOTATOR_TEST_SANDBOX
     ? async () => ({ HOME: join(dataDir, "agents-home"), PATH: process.env.PLANNOTATOR_TEST_LAUNCH_PATH ?? "" })
     : createLoginEnv({
@@ -6341,25 +6333,6 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
         })
         .map((project) => project.root),
     ...linkPulls,
-  });
-
-  // Run and Secret (`:::run`, `:::secret`; inbox-run-setup.ts): the person's press runs a command here, as them; a
-  // secret's value goes to this computer's keychain (a sandboxed test Inbox: a file in its own folder, never a keychain).
-  const runRoutes = createInboxRunSetup({
-    store,
-    serverSession,
-    dataDir,
-    sandbox: !!process.env.PLANNOTATOR_TEST_SANDBOX,
-    readBody,
-    json,
-    readLoginEnv: process.platform === "win32" && !process.env.PLANNOTATOR_TEST_SANDBOX ? async () => launchPlainEnv(launchOwnEnv(), [], "win32") : loginEnv,
-    door: (req) => fromDeviceDoor.get(req),
-    computer: (viaDoor) => (viaDoor ? phones?.machineDoor.computerName() : null) ?? (process.platform === "darwin" ? "your Mac" : process.platform === "win32" ? "your PC" : "your computer"),
-    displayFolder: (path) => displayPath(path, agentEnvironment) ?? path,
-    openInLauncher,
-    changed: (messageIds) => {
-      for (const listener of runStateListeners) listener(messageIds);
-    },
   });
 
   /**
@@ -9217,9 +9190,6 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
       // Tags (approval "inbox-tag-agents"): who the person can tag with `@` (packages/server/inbox-tags.ts).
       const taggable = await tagsRoute.route(req, path);
       if (taggable) return taggable;
-      // Run on a `:::run` block and Save on a `:::secret` block (inbox-run-routes.ts): the person's press only.
-      const ran = await runRoutes.route(req, path);
-      if (ran) return ran;
       // Thread steps (approval "inbox-thread-steps"): a thread's lists with each session's presence (packages/server/inbox-steps.ts).
       const steps = stepsRoute.route(req, path);
       if (steps) return steps;
@@ -9615,8 +9585,6 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
     unsubscribeLaunchTip();
     unsubscribeConnectPill();
     unsubscribeAgentWork();
-    // Every `:::run` still running stops with the Inbox: no command outlives it.
-    runRoutes.stop();
     combine.close();
     codexWake.stop();
     qwenWake.stop();

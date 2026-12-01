@@ -5,7 +5,6 @@ import { browserSharedEventsEnv, sharedInboxEventsSupported, subscribeOwnInboxEv
 import { parseRestartAgents } from './restartAgents';
 import { readHello, type RestartHello } from './sessionAdopt';
 import { scheduledFrame, scheduledMachineFrame } from './scheduled/store';
-import { readRunStateFrame, runEvents } from './data/runEvents';
 import { observePinReceipts } from './outboxReceipt';
 import { shipEvents } from './data/shipEvents';
 import { gridHeard } from './grid/gridOn';
@@ -153,12 +152,6 @@ export function dispatchInboxFrame(frame: InboxEventFrame, handlers: InboxEventH
     case 'snoozes':
       handlers.onSnoozes?.();
       return;
-    case 'runs': {
-      // A run card's state changed here: the run store reads those cards again (data/runEvents.ts).
-      const change = readRunStateFrame(frame.data);
-      if (change) runEvents.emit(change);
-      return;
-    }
     case 'ships':
       // A ship here changed: the Reviews rows read the ships again (data/ships.ts).
       shipEvents.emit();

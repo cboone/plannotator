@@ -1,17 +1,8 @@
-/**
- * A message's html block as an artifact in the window (htmlArtifactOpen.ts, components/HtmlArtifactOpen.tsx; the
- * owner, 2026-11-25: "Clicking it in Artifacts opens that same live block, big ... with the same annotate tools").
- * DOM-gated (DOM_TESTS=1). What would regress: the block's tile missing from the grid, not saying "in text", or
- * opening the file viewer (a block is not a file); the tile opening anything but the block's own page, big, served
- * as the block in the text is, on the block the text parses to (its place, so a comment there is the text's), with
- * the pen; the pen offered on a message whose text takes no comments; closing not coming back to the tile, or (from
- * the Wall) not going back to the Wall; and a request outliving its thread.
- */
+/** HTML artifacts open as source from the grid and Wall. */
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { InboxMessageWire } from '@plannotator/core/inbox-types';
-import type { MessageActs, MessageActsRef } from './parts/messageActs';
 import { expectFocusOn } from '../../tests/helpers/focus';
 
 const hasDom = typeof document !== 'undefined';
@@ -19,11 +10,8 @@ const { ArtifactsView, HtmlArtifactOpen } = (hasDom ? await import('./components
 const { threadArtifacts } = (hasDom ? await import('./artifacts') : {}) as typeof import('./artifacts');
 const { openHtmlArtifact, resetHtmlArtifactOpenForTest } = (hasDom ? await import('./htmlArtifactOpen') : {}) as typeof import('./htmlArtifactOpen');
 const { resetArtifactPinsForTest } = (hasDom ? await import('./artifactPins') : {}) as typeof import('./artifactPins');
-const { resetEmbedGateForTests } = (hasDom ? await import('@plannotator/ui/components/html-embed/loadGate') : {}) as typeof import('@plannotator/ui/components/html-embed/loadGate');
-const { parseMarkdownToBlocks } = (hasDom ? await import('@plannotator/ui/utils/parser') : {}) as typeof import('@plannotator/ui/utils/parser');
 
 const THREAD = 'msg_01M6XV5A40WH334FPF7KQQH5S5';
-const EMBED_ID = '0123456789abcdef0123456789abcdef';
 const TIDES = '<h2>Harbor · tide table</h2><table><tr><td>06:12</td></tr></table>';
 const BERTHS = '<div id="chart"></div><script src="https://cdn.example/chart.js"></script>';
 const BODY = ['Charlie Dunn asked for the Thursday plan.', '', '```html', TIDES, '```', '', 'Bob Tully checks the berths:', '', '```html', BERTHS, '```'].join('\n');
@@ -42,29 +30,22 @@ function message(): InboxMessageWire {
 let root: Root | null = null;
 let host: HTMLElement | null = null;
 let savedFetch: typeof fetch;
-let saved: unknown[] = [];
-let embedded: string[] = [];
+let embedRequests: string[] = [];
 let restoreObserver: (() => void) | null = null;
 
 beforeEach(() => {
   if (!hasDom) return;
-  saved = [];
-  embedded = [];
-  resetEmbedGateForTests();
+  embedRequests = [];
   resetHtmlArtifactOpenForTest();
-  // Every tile and block is near (no IntersectionObserver): the block's page is asked for at once.
   const observer = (globalThis as Record<string, unknown>).IntersectionObserver;
   delete (globalThis as Record<string, unknown>).IntersectionObserver;
   restoreObserver = () => {
     (globalThis as Record<string, unknown>).IntersectionObserver = observer;
   };
   savedFetch = globalThis.fetch;
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
     const url = String(input);
-    if (url === '/api/inbox/embeds' && init?.method === 'POST') {
-      embedded.push(String(JSON.parse(String(init.body)).html));
-      return new Response(JSON.stringify({ id: EMBED_ID, url: `/api/inbox/embeds/${EMBED_ID}` }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-    }
+    if (url.startsWith('/api/inbox/embed')) embedRequests.push(url);
     if (url.startsWith('/api/inbox/artifact-pins')) return new Response(JSON.stringify({ pins: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     return new Response('{}', { status: 404 });
   }) as typeof fetch;
@@ -89,9 +70,7 @@ const settle = (ms = 30) =>
     await new Promise((resolve) => setTimeout(resolve, ms));
   });
 
-const acts = (): MessageActsRef => ({ current: { saveMessageComment: async (_id: string, annotation: unknown) => (saved.push(annotation), true), noteUnanchored: () => {} } as unknown as MessageActs });
-
-async function mount(comments: boolean): Promise<void> {
+async function mount(): Promise<void> {
   const messages = [message()];
   host = document.createElement('div');
   host.className = 'pn-inbox';
@@ -101,7 +80,7 @@ async function mount(comments: boolean): Promise<void> {
     root.render(
       <>
         <ArtifactsView threadId={THREAD} artifacts={threadArtifacts(messages, [], [])} annotationCounts={new Map()} openId={null} onOpen={() => {}} onOpenGuide={() => {}} />
-        <HtmlArtifactOpen threadId={THREAD} messages={messages} commentsOf={() => (comments ? [] : null)} acts={acts()} />
+        <HtmlArtifactOpen threadId={THREAD} messages={messages} />
       </>,
     );
   });
@@ -109,34 +88,26 @@ async function mount(comments: boolean): Promise<void> {
 }
 
 const tiles = () => [...document.querySelectorAll<HTMLElement>('[data-artifacts-view] [data-artifact-tile]')];
-const opened = () => document.querySelector<HTMLElement>('[data-html-embed-open]');
+const opened = () => document.querySelector<HTMLElement>('[data-html-artifact-source]');
 
-test("a block's tile is in the grid, in text, and opens the block's own page big, with the pen, on the block its text parses to", async () => {
+test('the grid opens HTML as source without frames or a rendered comment button', async () => {
   if (!hasDom) return;
-  await mount(true);
+  await mount();
   expect(tiles().map((tile) => tile.getAttribute('data-artifact-kind'))).toEqual(['html-block', 'html-block']);
   expect(tiles()[0]!.textContent).toContain('Harbor · tide table');
   expect(tiles()[1]!.textContent).toContain('HTML block');
   for (const tile of tiles()) expect(tile.textContent).toContain('in text');
-  // The grid draws no live page: only the quiet frame that runs no script.
-  expect(document.querySelectorAll('[data-artifacts-view] iframe[sandbox=""]').length).toBe(2);
-  expect(embedded).toEqual([]);
+  expect(document.querySelectorAll('[data-artifacts-view] iframe')).toHaveLength(0);
 
   tiles()[1]!.focus();
   await act(async () => tiles()[1]!.click());
   await settle();
   const dialog = opened();
   expect(dialog).not.toBeNull();
-  // The block the text draws second: its own source, served as the block in the text is (never as a file).
-  const second = parseMarkdownToBlocks(BODY, { frontmatter: false }).filter((block) => block.type === 'code')[1]!;
-  expect(dialog!.querySelector('figure[data-html-embed]')!.getAttribute('data-block-id')).toBe(second.id);
-  expect(embedded).toEqual([BERTHS]);
-  expect(dialog!.querySelector('iframe[data-html-embed-frame]')!.getAttribute('src')).toStartWith(`/api/inbox/embeds/${EMBED_ID}`);
+  expect(dialog!.querySelector('code')?.textContent).toBe(BERTHS);
+  expect(dialog!.querySelector('iframe, [data-html-embed-annotate]')).toBeNull();
   expect(document.querySelector('[data-attachment-pane]')).toBeNull();
-  // The block's own tools: Code and the pen; not Full screen (it is open full).
-  expect(dialog!.querySelector('[data-html-embed-annotate]')).not.toBeNull();
-  expect(dialog!.querySelector('[data-html-embed-code]')).not.toBeNull();
-  expect(dialog!.querySelector('[data-html-embed-full]')).toBeNull();
+  expect(embedRequests).toEqual([]);
 
   // Closed: focus is back on the tile it was opened from.
   await act(async () => dialog!.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click());
@@ -145,22 +116,13 @@ test("a block's tile is in the grid, in text, and opens the block's own page big
   expectFocusOn(tiles()[1], 'the tile it was opened from');
 });
 
-test('a message whose text takes no comments opens its block without the pen', async () => {
-  if (!hasDom) return;
-  await mount(false);
-  await act(async () => tiles()[0]!.click());
-  await settle();
-  expect(opened()).not.toBeNull();
-  expect(opened()!.querySelector('[data-html-embed-annotate]')).toBeNull();
-});
-
 test('opened from the Wall, closing goes back to the Wall; a block not in the thread opens nothing', async () => {
   if (!hasDom) return;
   window.location.hash = '#artifacts';
   const key = threadArtifacts([message()], [], []).find((artifact) => artifact.type === 'html')!;
   openHtmlArtifact(THREAD, key.type === 'html' ? key.key : '', { fromWall: true });
   window.location.hash = `#thread=${THREAD}&msg=${THREAD}`;
-  await mount(true);
+  await mount();
   expect(opened()).not.toBeNull();
   await act(async () => opened()!.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click());
   await settle();

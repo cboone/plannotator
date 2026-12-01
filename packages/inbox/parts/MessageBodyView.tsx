@@ -3,7 +3,6 @@ import type { InboxAttachment, InboxAttachmentState, InboxMessageWire, InboxProj
 import type { QuestionAnswer } from '@plannotator/core/question-block';
 import { actionForBlock } from '../actions';
 import { ActionChecklist } from '../components/ActionChecklist';
-import { hasRunBlocks, runBlockFor } from './RunBlocks/RunBlock';
 import { ReplacedQuestionCard, ReplacesLine, type Replacement } from '../components/ReplacedQuestion';
 import { AnsweredInReplyCard } from '../components/AnsweredInReplyCard';
 import { reopenAnswered, reopensAnswered } from '../data/answeredApi';
@@ -96,7 +95,6 @@ export function drawMessageBody(d: MessageBodyData) {
           const old = d.replaced[at(key)]?.[2] ?? [];
           return old.length > 0 ? <ReplacesLine old={old} onJump={(target) => acts.current.jumpTo(target)} /> : null;
         }}
-        renderRunBlock={isAgent && hasRunBlocks(message.body) ? (block) => runBlockFor(message, block, d.name) : undefined}
         renderActions={
           isAgent && (message.actions?.length ?? 0) > 0
             ? {
