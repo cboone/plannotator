@@ -36,6 +36,7 @@ async function build(name: 'on'): Promise<string> {
       cwd: marketingRoot,
       env: {
         ...process.env,
+        PLANNOTATOR_TEST_SANDBOX: temporaryRoot,
         ASTRO_TELEMETRY_DISABLED: '1',
         GITHUB_TOKEN: '',
         GH_TOKEN: '',

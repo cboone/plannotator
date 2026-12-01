@@ -14,13 +14,22 @@ const COAUTHOR_RE = /^Co-authored-by:\s*.+?\s*<([^>]+)>\s*$/gim;
 const NOREPLY_ID_RE = /^(\d+)\+([^@]+)@users\.noreply\.github\.com$/;
 const NOREPLY_LOGIN_RE = /^([^@]+)@users\.noreply\.github\.com$/;
 
+export function contributorsApi(env = process.env): string {
+  if (!env.PLANNOTATOR_TEST_SANDBOX) return 'https://api.github.com';
+  const url = new URL(env.PLANNOTATOR_MARKETING_GITHUB_API_URL ?? 'http://127.0.0.1:9');
+  if (!['http:', 'https:'].includes(url.protocol) || !['127.0.0.1', '[::1]'].includes(url.hostname)) {
+    throw new Error('The marketing test build requires a loopback GitHub API');
+  }
+  return url.origin;
+}
+
 async function fetchJSON(url: string, headers: Record<string, string>) {
   const res = await fetch(url, { headers });
   return res.ok ? res.json() : null;
 }
 
-async function fetchGraphQL(token: string, query: string) {
-  const res = await fetch('https://api.github.com/graphql', {
+async function fetchGraphQL(api: string, token: string, query: string) {
+  const res = await fetch(`${api}/graphql`, {
     method: 'POST',
     headers: { 'Authorization': `bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ query }),
@@ -31,6 +40,7 @@ async function fetchGraphQL(token: string, query: string) {
 export async function getContributors(): Promise<Contributors> {
   if (cached) return cached;
 
+  const api = contributorsApi();
   const authors = new Map<string, Person>();
   const headers: Record<string, string> = { 'Accept': 'application/vnd.github.v3+json' };
   const token = import.meta.env.GITHUB_TOKEN || process.env.GITHUB_TOKEN;
@@ -39,7 +49,7 @@ export async function getContributors(): Promise<Contributors> {
   // REST /contributors covers the full commit history.
   try {
     const data = await fetchJSON(
-      'https://api.github.com/repos/backnotprop/plannotator/contributors?per_page=100',
+      `${api}/repos/backnotprop/plannotator/contributors?per_page=100`,
       headers,
     );
     if (data) {
@@ -61,7 +71,7 @@ export async function getContributors(): Promise<Contributors> {
       let hasNextPage = true;
       while (hasNextPage) {
         const afterClause = cursor ? `, after: "${cursor}"` : '';
-        const json = await fetchGraphQL(token, `{
+        const json = await fetchGraphQL(api, token, `{
           repository(owner: "backnotprop", name: "plannotator") {
             defaultBranchRef {
               target {
@@ -92,14 +102,14 @@ export async function getContributors(): Promise<Contributors> {
         if (email.includes('noreply.github.com')) {
           const login = NOREPLY_ID_RE.exec(email)?.[2] ?? NOREPLY_LOGIN_RE.exec(email)?.[1];
           if (login && !authors.has(login)) {
-            const user = await fetchJSON(`https://api.github.com/users/${login}`, headers);
+            const user = await fetchJSON(`${api}/users/${login}`, headers);
             if (user?.login && user?.type === 'User') {
               authors.set(user.login, { login: user.login, avatarUrl: user.avatar_url, url: user.html_url });
             }
           }
         } else {
           const data = await fetchJSON(
-            `https://api.github.com/search/users?q=${encodeURIComponent(email)}+in:email`,
+            `${api}/search/users?q=${encodeURIComponent(email)}+in:email`,
             headers,
           );
           const item = data?.items?.[0];
@@ -110,7 +120,7 @@ export async function getContributors(): Promise<Contributors> {
       }
 
       // Issue and discussion authors who aren't code contributors
-      const json = await fetchGraphQL(token, `{
+      const json = await fetchGraphQL(api, token, `{
         repository(owner: "backnotprop", name: "plannotator") {
           issues(first: 100, orderBy: { field: CREATED_AT, direction: DESC }) {
             nodes { author { login avatarUrl url } }
