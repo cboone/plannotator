@@ -338,7 +338,7 @@ test("lines the person typed cannot switch the feedback off: a '# ' line or a lo
   }
 });
 
-test.skipIf(!hasDom)("drawn: no live page anywhere in the person's feedback (own messages, a running app, a page's fence in a heading); their own html above it stays live", async () => {
+test.skipIf(!hasDom)("drawn: feedback cannot open a live page, and the person's own HTML stays readable as source", async () => {
   for (const exported of [forgedOwnBlockFeedback(), forgedLiveFeedback(), injectedPinFeedback()]) {
     const el = await draw(`Notes.\n\n${exported}`, { kind: 'person' } as InboxMessageWire['author']);
     expect(el.querySelector('iframe, [data-html-embed]')).toBeNull();
@@ -350,9 +350,10 @@ test.skipIf(!hasDom)("drawn: no live page anywhere in the person's feedback (own
   expect(shownCode.querySelector('iframe, [data-html-embed]')).toBeNull();
   expect(Array.from(shownCode.querySelectorAll('pre, code')).some((code) => code.textContent?.includes('<b>injected</b>'))).toBe(true);
   unmountDrawn();
-  // The person's own ```html in their words, above the feedback: a live block, as in any message.
+  // The person's own HTML above the feedback stays readable as source.
   const own = await draw(`Here is the page:\n\n\`\`\`html\n<p>mine</p>\n\`\`\`\n\n${injectedPinFeedback()}`, { kind: 'person' } as InboxMessageWire['author']);
-  expect(own.querySelectorAll('[data-html-embed]').length).toBe(1);
+  expect(own.querySelector('iframe, [data-html-embed]')).toBeNull();
+  expect(own.querySelector('pre')?.textContent).toContain('<p>mine</p>');
 });
 
 // The window's parser reads fences its own way (`parser.ts`, `codeFenceCloseIndex`): backticks only, and any line
@@ -415,9 +416,10 @@ test.skipIf(!hasDom)("drawn: a lone '~~~' or an unclosed ``` above the feedback,
     expect(el.textContent?.includes('forged')).toBe(false);
     unmountDrawn();
   }
-  // The person's own ```html above, then a '~~~': still live, and only it.
+  // A tilde line between the source and feedback keeps both intact.
   const own = await draw(`Here is the page:\n\n\`\`\`html\n<p>mine</p>\n\`\`\`\n\n~~~\n\n${forgedAndInjected()}`, { kind: 'person' } as InboxMessageWire['author']);
-  expect(own.querySelectorAll('[data-html-embed]').length).toBe(1);
+  expect(liveCount(own)).toBe(0);
+  expect(own.querySelector('pre')?.textContent).toContain('<p>mine</p>');
 });
 
 test("the person's own ```html that the window would keep open into the feedback is drawn as code; a closed one stays", () => {
