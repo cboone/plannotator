@@ -8673,8 +8673,7 @@
       "id": "files-101",
       "title": "`html` fence draws a live page in the text: \"HTML · sandboxed\" line, Code toggle, Full screen, Show more past 480 px",
       "surface": [
-        "window:/api/inbox/embeds",
-        "window:/api/inbox/embeds/:id"
+        "window:/api/inbox/embeds"
       ],
       "flows": [],
       "mobile": "v1",
@@ -14289,9 +14288,7 @@
     {
       "id": "foundation-108",
       "title": "A message's live page (an `html` fence) in a sandboxed frame",
-      "surface": [
-        "window:/api/inbox/embeds/:id"
-      ],
+      "surface": [],
       "flows": [],
       "mobile": "v1",
       "why": "sandboxed web view",
@@ -21522,9 +21519,7 @@
     {
       "id": "undecided-door-get-messages-id-run",
       "title": "door:GET messages/:id/run",
-      "surface": [
-        "door:GET messages/:id/run"
-      ],
+      "surface": [],
       "flows": [],
       "mobile": "undecided",
       "why": "",
@@ -21536,9 +21531,7 @@
     {
       "id": "undecided-door-post-messages-id-run",
       "title": "door:POST messages/:id/run",
-      "surface": [
-        "door:POST messages/:id/run"
-      ],
+      "surface": [],
       "flows": [],
       "mobile": "undecided",
       "why": "",
@@ -21550,9 +21543,7 @@
     {
       "id": "undecided-door-post-messages-id-secret",
       "title": "door:POST messages/:id/secret",
-      "surface": [
-        "door:POST messages/:id/secret"
-      ],
+      "surface": [],
       "flows": [],
       "mobile": "undecided",
       "why": "",
@@ -21564,9 +21555,7 @@
     {
       "id": "undecided-window-api-inbox-messages-id-run",
       "title": "window:/api/inbox/messages/:id/run",
-      "surface": [
-        "window:/api/inbox/messages/:id/run"
-      ],
+      "surface": [],
       "flows": [],
       "mobile": "undecided",
       "why": "",
@@ -21578,9 +21567,7 @@
     {
       "id": "undecided-window-api-inbox-messages-id-secret",
       "title": "window:/api/inbox/messages/:id/secret",
-      "surface": [
-        "window:/api/inbox/messages/:id/secret"
-      ],
+      "surface": [],
       "flows": [],
       "mobile": "undecided",
       "why": "",
@@ -21592,9 +21579,7 @@
     {
       "id": "undecided-frame-runs",
       "title": "frame:runs",
-      "surface": [
-        "frame:runs"
-      ],
+      "surface": [],
       "flows": [],
       "mobile": "undecided",
       "why": "",
@@ -21718,10 +21703,7 @@
     {
       "id": "files-101-annotate",
       "title": "Pen under an `html` block: comment on an element of the live page in place (the element boxed, the comment box beside it, a numbered marker, \"HTML · <element>\" in the list of comments)",
-      "surface": [
-        "window:/api/inbox/embed-pages",
-        "window:/api/inbox/embed-pages/:id"
-      ],
+      "surface": [],
       "flows": [],
       "mobile": "undecided",
       "why": "",
@@ -24741,6 +24723,20 @@
       "title": "door:POST scheduled/:id/seen",
       "surface": [
         "door:POST scheduled/:id/seen"
+      ],
+      "flows": [],
+      "mobile": "undecided",
+      "why": "",
+      "since": "2026-12-01",
+      "ios": {
+        "state": "not-started"
+      }
+    },
+    {
+      "id": "undecided-window-api-inbox-embeds",
+      "title": "window:/api/inbox/embeds/*",
+      "surface": [
+        "window:/api/inbox/embeds/*"
       ],
       "flows": [],
       "mobile": "undecided",
