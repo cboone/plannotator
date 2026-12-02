@@ -1026,16 +1026,32 @@ export class InboxStore {
     return store;
   }
 
+  /** Open an offline store for re-archiving without preparing the directory or pruning unrelated settings. */
+  static openForArchiveRepair(dataDir: string): InboxStore {
+    const store = new InboxStore(dataDir, () => new Date(), jsonlInboxLog);
+    store.loadRecords();
+    return store;
+  }
+
   // ─────────────────────────── reading ───────────────────────────
 
   private load(): void {
-    this.changes += 1;
     mkdirSync(this.dir, { recursive: true, mode: 0o700 });
     try {
       chmodSync(this.dir, 0o700);
     } catch {
       // Best effort (Windows, a filesystem without modes).
     }
+    this.loadRecords();
+    this.loadPins();
+    this.loadArtifactPins();
+    this.loadSnoozes();
+    this.loadPriority();
+    this.loadThreadTags();
+  }
+
+  private loadRecords(): void {
+    this.changes += 1;
     const contents = this.log.read();
     this.seq = Math.max(this.seq, contents.seqFloor);
     this.replyDrafts.clear();
@@ -1045,11 +1061,6 @@ export class InboxStore {
     lines.sort((a, b) => a.seq - b.seq);
     for (const line of lines) this.apply(line);
     this.repairUnsentAnswers();
-    this.loadPins();
-    this.loadArtifactPins();
-    this.loadSnoozes();
-    this.loadPriority();
-    this.loadThreadTags();
   }
 
   /**
