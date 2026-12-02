@@ -13,7 +13,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import type { InboxThread } from "@plannotator/core/inbox-types";
+import { inboxId, type InboxThread } from "@plannotator/core/inbox-types";
 import { INBOX_BRIDGE_EVENT_PATH, INBOX_BRIDGE_POLL_PATH, INBOX_ORCA_CHAT_POLL_FIELD, INBOX_ORCA_DOORBELL_BODY, INBOX_WAKES_META_KEY } from "@plannotator/shared/inbox/connection";
 import { makeFakeOrca, type FakeOrcaState } from "../../tests/helpers/fake-orca";
 import { startInboxServer, type InboxServer } from "./inbox";
@@ -31,7 +31,7 @@ afterEach(async () => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-async function setup(orca: Partial<FakeOrcaState> = {}) {
+async function setup(orca: Partial<FakeOrcaState> = {}, launched = false) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "plannotator-orca-wake-server-")));
   roots.push(root);
   const project = join(root, "shop");
@@ -47,9 +47,16 @@ async function setup(orca: Partial<FakeOrcaState> = {}) {
   await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${server.port}/mcp`)));
   clients.push(client);
   const base = `http://127.0.0.1:${server.port}`;
+  const to = { host: "claude-code", session: SESSION };
+  const launch = launched ? server.store.startPersonThread({
+    project_id: server.store.ensureProject({ name: "shop", root: project }).id,
+    to, body: "Run the ledger job.", idempotency_key: "old-launch",
+    launch: { id: inboxId("lch"), agent: "claude-code", session_ref: CHAT, session: SESSION, folder: project, scratch: false, started_at: new Date(clock.now).toISOString(), orca: {} },
+  }).message : null;
+  if (launch) server.store.recordDelivery(launch.id, to);
   const asked = (await client.callTool({
     name: "send_message",
-    arguments: { subject: "Ship it?", body: "Ship the worker today?", project_path: project, agent_session: SESSION, agent_host: "claude-code", agent_name: "Claude Code" },
+    arguments: { subject: "Ship it?", body: "Ship the worker today?", project_path: project, agent_session: SESSION, agent_host: "claude-code", agent_name: "Claude Code", ...(launch ? { reply_to: launch.id } : {}) },
     _meta: { [INBOX_WAKES_META_KEY]: true },
   })).structuredContent as { message_id: string; thread_id: string };
   /** One poll from the mod (`chat`: the Orca chat it names; null: an older mod): the ids it was handed. */
@@ -97,6 +104,19 @@ const waitFor = async (check: () => boolean | Promise<boolean>, ms = 5000) => {
 };
 
 describe("a Claude Code session in an Orca chat that Orca put to sleep", () => {
+  test("an Inbox-launched chat keeps the reply without ringing Orca, and can still poll for it", async () => {
+    const w = await setup({}, true);
+    await w.poll(CHAT);
+    w.sleep();
+    const sent = await w.reply("Run the next ledger job.");
+    await Bun.sleep(300);
+    expect(w.sends()).toHaveLength(0);
+    expect((await w.thread()).messages.find((message) => message.id === sent.id)).toMatchObject({
+      body: expect.stringContaining("Run the next ledger job."),
+    });
+    expect(await w.poll(CHAT)).toContain(sent.id);
+  });
+
   test("is still there while Orca has its chat; a reply rings it with one doorbell mail, and is delivered only once the mod took it", async () => {
     const w = await setup();
     await w.poll(CHAT);

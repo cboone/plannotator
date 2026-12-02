@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { T3Credentials } from "@plannotator/t3-code/auth";
 import type { T3Rpc } from "@plannotator/t3-code/t3-client";
-import type { InboxThread } from "@plannotator/core/inbox-types";
+import { inboxId, type InboxThread } from "@plannotator/core/inbox-types";
 import { INBOX_WAKES_META_KEY } from "@plannotator/shared/inbox/connection";
 import { startInboxServer, type InboxServer } from "./inbox";
 import { INBOX_ASKER_RESTART_GRACE_MS } from "./inbox-sessions";
@@ -98,6 +98,32 @@ async function until(done: () => boolean): Promise<void> {
 }
 
 describe("a reply to a T3 Code thread", () => {
+  test("holds replies to an Inbox-launched T3 thread while an ordinary T3 thread still takes its reply", async () => {
+    const w = await world({ threads: [THREAD, OTHER] });
+    const ordinary = await w.send("Which job should the ordinary session run?", OTHER);
+    const store = w.server.store;
+    const projectId = store.message(ordinary.message_id)!.project_id;
+    const to = { host: "t3", session: THREAD };
+    const root = store.startPersonThread({
+      project_id: projectId, to, body: "Run the ledger job.", idempotency_key: "old-launch",
+      launch: {
+        id: inboxId("lch"), agent: "claude-code", session_ref: THREAD, session: THREAD,
+        folder: store.project(projectId)!.root, started_at: new Date().toISOString(), scratch: false, t3: {},
+      },
+    }).message;
+    store.recordDelivery(root.id, to);
+    const asked = store.sendMessage({
+      project_id: projectId, author: { kind: "agent", name: "T3 Code", ...to },
+      body: "Which job next?", idempotency_key: "launched-ask", reply_to: root.id, wakes: true,
+    }).message;
+    const saved = await w.reply(asked.id, "Run the next ledger job.", "held");
+    const delivered = await w.reply(ordinary.message_id, "Run the billing job.", "ordinary");
+    await w.server.t3Wake.sweep();
+    expect(w.t3.sends.map((call) => call.clientRequestId)).toEqual([`plannotator-inbox-${delivered}`]);
+    expect(store.message(saved)).toMatchObject({ body: expect.stringContaining("Run the next ledger job.") });
+    expect(store.message(saved)?.delivery).toBeFalsy();
+  });
+
   test("goes in once as a queued T3 turn, and is delivered when T3 takes it", async () => {
     const w = await world();
     const sent = await w.send("Ship the worker today?");

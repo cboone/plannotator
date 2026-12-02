@@ -164,7 +164,7 @@ import { assertTestHome } from "./test-home-guard";
 import { isSameOriginOrNoOrigin } from "@plannotator/shared/request-origin";
 import { answerSemDiffRequest, createSemDiffAssets, isSemDiffRequest, type SemDiffSource } from "@plannotator/shared/sem-diff-assets";
 import { isInboxPermissionSession } from "@plannotator/core/inbox-permission";
-import { inboxLaunchedWakeOf } from "@plannotator/core/inbox-run-line";
+import { inboxLaunchedSession, inboxLaunchedWakeOf } from "@plannotator/core/inbox-run-line";
 import { createInboxReplyLaunch, replyStartsSession } from "./inbox-reply-launch";
 import { foldCheckoutFolderProjects } from "./inbox-checkout-folders";
 import { combineSuggestions, type InboxAgentWork } from "./inbox-combine-suggestions";
@@ -480,6 +480,8 @@ import {
 import { autoAddInboxNotes, inboxNoteBlockFor, inboxNoteBlockWith, inboxNotesDisabled, markAutoNotesSaid, markNotesAsked, noteCandidateIds, noteRulesConfig, noteRulesStates, notesAsked, noteStatus, refreshInboxNotes, removeInboxNote, sharedNoteRules, unsaidAutoNotes } from "./inbox-agent-notes";
 import {
   displayInboxSubject,
+  inboxLaunchInOrca,
+  inboxLaunchInT3,
   INBOX_AGENT_IDS,
   INBOX_AGENT_LABELS,
   INBOX_AUTO_SEND_AFTER_MS,
@@ -5348,6 +5350,15 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
     [...store.launchedRoots(), ...store.scheduledRunLaunches()].some(
       (m) => m.launch?.agent === INBOX_CODEX_HOST && !m.launch.deleted_at && m.to?.host === INBOX_CODEX_HOST && m.to.session === session,
     );
+  // T3's send and Orca's doorbell can start a process for an app-owned session the Inbox launched.
+  const holdAppLaunch = (app: "t3" | "orca", session: string) =>
+    !INBOX_FORK_LAUNCH && [...store.launchedRoots(), ...store.scheduledRunLaunches()].some((message) => {
+      const launch = message.launch;
+      if (!launch || launch.deleted_at) return false;
+      const original = inboxLaunchedSession(message);
+      if (app === "t3") return inboxLaunchInT3(launch) && original === session;
+      return inboxLaunchInOrca(launch) && (original === session || message.to?.session === session);
+    });
   // T3 Code on this machine: both T3 wakes send through its `t3` command first, with no sign-in (inbox-t3-local.ts).
   const t3Local = createT3Local({ environment: agentEnvironment });
   // Which way each reply to a T3 thread went, one debug-log line each (`t3_route`); the log is made below.
@@ -5434,7 +5445,7 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
     orcaCall: async () => (orcaCallOfLaunch ? orcaCallOfLaunch() : null),
     polls: (session) => live.pollsNow("claude-code", session),
     skip: (item) => withdrawnTidy(item),
-    hold: orcaWakeHold(offHold, live),
+    hold: orcaWakeHold((session) => offHold(session) || holdAppLaunch("orca", session), live),
     // A reply from a thread on a linked computer: the chat's mod gets it as its poll's far wake.
     far: { idsFor: (session) => farWakes.pendingFor(session).map((wake) => wake.command.id), onWake: (listener) => farWakes.onWake(listener) },
     ...options.orcaWake,
@@ -5445,7 +5456,7 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
     commandOf: wakeCommandOf,
     // A steps-only Tidy wake with steps off is withdrawn, never handed (a switch turned off in config.json by hand).
     skip: (item, session) => withdrawnTidy(item) || t3ModDelivers(item, session),
-    hold: offHold,
+    hold: (session) => offHold(session) || holdAppLaunch("t3", session),
     local: t3Local,
     route: noteT3Route,
     ...options.t3Wake,
