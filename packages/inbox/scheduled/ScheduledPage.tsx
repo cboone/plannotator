@@ -3,7 +3,7 @@
  * its editor. On a phone, or where the window stacks a list and a thread, the editor stands alone with a Back.
  */
 import { useEffect, useState } from 'react';
-import type { InboxListRow } from '@plannotator/core/inbox-types';
+import { INBOX_FORK_ROUTINES, type InboxListRow } from '@plannotator/core/inbox-types';
 import type { InboxScheduledRow } from '@plannotator/core/inbox-scheduled-types';
 import type { SettingsModel } from '../api';
 import type { Route } from '../app/route';
@@ -52,6 +52,19 @@ export interface ScheduledPageProps {
 
 /** The page at its address, from the window's settings and route. */
 export function ScheduledRoute(props: { route: Route; settings: Pick<SettingsModel, 'scheduled_threads'> | null; rows: readonly InboxListRow[]; phone: boolean; stacked: boolean; onToast: Toast }) {
+  if (!INBOX_FORK_ROUTINES) {
+    return (
+      <section className="ib-listcol st-list" aria-label="Routines" data-scheduled-page="">
+        <div className="ib-lhead">
+          <SidebarTrigger />
+          <h1 tabIndex={-1}>Routines</h1>
+        </div>
+        <div className="ib-lbody st-lbody">
+          <p className="st-note">Routines are disabled in this build.</p>
+        </div>
+      </section>
+    );
+  }
   const { settings } = props;
   const state = settings === null ? 'loading' : !settings.scheduled_threads ? 'unsupported' : settings.scheduled_threads.on ? 'on' : 'off';
   return (

@@ -8157,6 +8157,9 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
         const body = await readBody(req);
         if (checkServerSession(body, serverSession) === "mismatch") return json(serverSessionMismatchBody(INBOX_SERVER_SESSION_MISMATCH_ERROR), 409);
         const id = body.id;
+        if ((!INBOX_FORK_BOARD && id === "board") || (!INBOX_FORK_CODE_REVIEW && (id === "code_review" || id === "review_welcome")) || (!INBOX_FORK_ROUTINES && id === "routines")) {
+          return json({ show: false });
+        }
         if (body.answer !== undefined && body.answer !== "not_now") throw new InboxError("validation_error", "answer: not_now.", { field: "answer" });
         // A claim: Snooze, the agent note or an offer of the line. Not now: an offer of the queue (an update-day dialog's
         // Not now keeps the usual day, approval "inbox-one-time-dialogs").

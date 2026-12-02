@@ -172,9 +172,11 @@ test("both Ship POST forms refuse and Compose does not publish a Ship instructio
     expect(await answer.json()).toMatchObject({ code: "code_review_off" });
   }
   const body = shipMessage({ ...oldShip, head: "feature", base: "main", head_repo: null, mine: true, author: null });
-  const answer = await w.post("/api/inbox/messages", { body, idempotency_key: "ship-new-thread", to: oldShip.agent, serverSession: w.server.serverSession });
-  expect(answer.ok).toBe(false);
-  expect(await answer.json()).toMatchObject({ code: "code_review_off" });
+  for (const to of [oldShip.agent, { launch: { agent: "claude-code", project_id: oldShip.project_id } }]) {
+    const answer = await w.post("/api/inbox/messages", { body, idempotency_key: "ship-new-thread", to, serverSession: w.server.serverSession });
+    expect(answer.ok).toBe(false);
+    expect(await answer.json()).toMatchObject({ code: "code_review_off" });
+  }
 });
 
 test("a Ship saved on disk is not watched and can still be stopped", async () => {
@@ -261,7 +263,26 @@ test("a linked Inbox cannot flip the locked capabilities, while a Checklist flip
       expect(await answer.json()).toMatchObject({ code });
       expect(called).not.toContain(route!);
     }
+    for (const [key, code] of [["board", "board_off"], ["scheduled_threads", "routines_off"], ["code_review", "code_review_off"]]) {
+      const answer = await w.post(base + "/capabilities", { [key!]: { on: true }, serverSession: w.server.serverSession });
+      expect(answer.ok).toBe(false);
+      expect(await answer.json()).toMatchObject({ code });
+    }
+    expect(called).not.toContain("capabilities");
   } finally {
     door.stop(true);
   }
+});
+
+test("old window claims cannot show the locked features' intros or record a deferral", async () => {
+  const w = await world({}, { version: "0.29.10", codeReviewOffer: true });
+  for (const id of ["board", "code_review", "review_welcome", "routines"]) {
+    for (const answer of [undefined, "not_now"]) {
+      const response = await w.post("/api/inbox/reveal", { id, answer, serverSession: w.server.serverSession });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ show: false });
+    }
+  }
+  const board = await w.post("/api/inbox/board/intro", { serverSession: w.server.serverSession });
+  expect(await board.json()).toEqual({ show: false });
 });

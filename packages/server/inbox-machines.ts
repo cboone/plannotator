@@ -1190,6 +1190,17 @@ export function createInboxMachines(context: InboxMachinesContext) {
     }
     // Every other write is a JSON body, whatever its Content-Type says, and goes through the outbox, but draft text.
     const body = await context.readBody(req);
+    if (surface === "capabilities") {
+      if (!INBOX_FORK_BOARD && (body.board as { on?: unknown } | null)?.on === true) {
+        return json({ error: "The Board is disabled in this build.", code: "board_off" }, 409);
+      }
+      if (!INBOX_FORK_CODE_REVIEW && (body.code_review as { on?: unknown } | null)?.on === true) {
+        return json({ error: "Code review is disabled in this build.", code: "code_review_off" }, 409);
+      }
+      if (!INBOX_FORK_ROUTINES && (body.scheduled_threads as { on?: unknown } | null)?.on === true) {
+        return json({ error: "Routines are disabled in this build.", code: "routines_off" }, 404);
+      }
+    }
     if (!INBOX_FORK_CODE_REVIEW && safeDecode(route) === "messages" && isShipInstruction(body.body)) {
       return json({ error: "Ship is disabled in this build.", code: "code_review_off" }, 409);
     }
