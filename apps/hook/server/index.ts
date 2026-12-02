@@ -276,7 +276,7 @@ import { runInboxExportDecisionsCommand } from "./inbox-export-decisions-command
 import { runFeedbackCommand } from "./feedback-command";
 import { inboxHelpText } from "./inbox-help-text";
 import { writeWholeToStdout } from "./write-whole-stdout";
-import { INBOX_CARD_ACTION_ON, INBOX_FORK_BOARD } from "@plannotator/core/inbox-types";
+import { INBOX_CARD_ACTION_ON, INBOX_FORK_BOARD, INBOX_FORK_ROUTINES } from "@plannotator/core/inbox-types";
 import { getPlannotatorDataDir, getUnusedPlannotatorDataDir } from "@plannotator/shared/data-dir";
 import { runClaimedRunCompanion, runCompanionOptions, startRunCompanionFromCli } from "@plannotator/server/claude-run-companion";
 import { createAgentEnvironment } from "@plannotator/server/inbox-agents";
@@ -945,7 +945,7 @@ if (isVersionInvocation(args)) {
 const boardOnForHelp = () => INBOX_FORK_BOARD && INBOX_CARD_ACTION_ON && loadConfig().inboxBoard === true;
 /** The person turned routines on (config.json `inboxScheduledThreads`; never on Windows): only then does the top-level help name them. */
 // Read quietly: a broken config.json is routines off, and the help's other read already warns once.
-const scheduledOnForHelp = () => process.platform !== "win32" && loadConfig({ quiet: true }).inboxScheduledThreads === true;
+const scheduledOnForHelp = () => INBOX_FORK_ROUTINES && process.platform !== "win32" && loadConfig({ quiet: true }).inboxScheduledThreads === true;
 
 if (isTopLevelHelpInvocation(args)) {
   console.log(formatTopLevelHelp({ board: boardOnForHelp(), scheduled: scheduledOnForHelp() }));

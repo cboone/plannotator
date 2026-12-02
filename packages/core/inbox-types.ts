@@ -4954,3 +4954,4 @@ export const isInboxAgentFaceId = isId;
 export * from "./inbox-capability-switches";
 /** Capabilities available in this fork build. */
 export const INBOX_FORK_BOARD = false;
+export const INBOX_FORK_ROUTINES = false;

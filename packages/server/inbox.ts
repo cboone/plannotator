@@ -485,6 +485,7 @@ import {
   INBOX_AUTO_SEND_AFTER_MS,
   INBOX_CARD_ACTION_ON,
   INBOX_FORK_BOARD,
+  INBOX_FORK_ROUTINES,
   INBOX_NOTE_AGENT_IDS,
   type InboxAgentId,
   type InboxConnectReport,
@@ -5814,7 +5815,7 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
     switches: {
       board: { on: boardOn, chosen: chosen((c) => c.inboxBoard), shared: () => boardAvailable && options.board === undefined, apply: (on) => saveBoard({ on }) },
       steps: { on: stepsOn, chosen: chosen((c) => c.inboxSteps), shared: () => options.steps === undefined, apply: (on) => saveSteps({ on }) },
-      scheduled_threads: { on: scheduledCap.on, chosen: chosen((c) => c.inboxScheduledThreads), shared: () => options.scheduled === undefined && scheduledCap.wire().scheduled_threads !== undefined, apply: (on) => scheduledCap.answer({ scheduled_threads: { on } }) },
+      scheduled_threads: { on: scheduledCap.on, chosen: chosen((c) => c.inboxScheduledThreads), shared: () => INBOX_FORK_ROUTINES && options.scheduled === undefined && scheduledCap.wire().scheduled_threads !== undefined, apply: (on) => scheduledCap.answer({ scheduled_threads: { on } }) },
       // Code review only holds Code review on here: neither given nor taken then (inbox-review-only.ts), so a linked computer is never changed by it, nor ends it.
       code_review: { on: codeReviewOn, chosen: chosen((c) => c.inboxCodeReview), shared: () => options.codeReview === undefined && reviewOnlyShares("code_review", reviewOnly.on()), apply: (on) => saveCodeReview({ on }) },
       chapter_diagrams: { on: chapterDiagramsOn, chosen: chosen((c) => c.inboxChapterDiagrams), shared: () => options.chapterDiagrams === undefined, apply: (on) => saveChapterDiagrams({ on }) },
@@ -5830,7 +5831,7 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
     self: () => machines?.selfId ?? null,
   });
   routinesIntroUndecided = (waits) =>
-    snoozeIntroRelease &&
+    INBOX_FORK_ROUTINES && snoozeIntroRelease &&
     routinesIntroOpen({
       supported: scheduledCap.wire().scheduled_threads !== undefined,
       saved: () => options.scheduled ?? loadConfig().inboxScheduledThreads,

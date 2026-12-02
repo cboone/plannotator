@@ -5,6 +5,7 @@
  */
 import { inboxScheduledPreview } from "@plannotator/core/inbox-scheduled";
 import type { InboxScheduledSchedule } from "@plannotator/core/inbox-scheduled-types";
+import { INBOX_FORK_ROUTINES } from "@plannotator/core/inbox-types";
 import { checkServerSession, INBOX_SERVER_SESSION_MISMATCH_ERROR, serverSessionMismatchBody } from "@plannotator/core/server-session";
 import { InboxError } from "@plannotator/shared/inbox/schema";
 import { isWindowRequest, INBOX_WINDOW_ONLY_BODY } from "./inbox-cross-site";
@@ -27,7 +28,7 @@ export function scheduledSwitch(deps: {
   log?: (line: string) => void;
 }) {
   const supported = deps.platform !== "win32";
-  const on = () => supported && deps.saved() === true;
+  const on = () => INBOX_FORK_ROUTINES && supported && deps.saved() === true;
   let login: "added" | "unavailable" | null = null;
   const parse = (input: unknown): boolean => {
     if (!input || typeof input !== "object" || Array.isArray(input) || typeof (input as { on?: unknown }).on !== "boolean" || Object.keys(input).some((key) => key !== "on")) {
@@ -67,11 +68,17 @@ export function scheduledSwitch(deps: {
     check(body: { scheduled_threads?: unknown }): void {
       if (body.scheduled_threads === undefined) return;
       if (!supported) throw new InboxError("validation_error", "Routines are not offered on this computer.", { field: "scheduled_threads" });
-      parse(body.scheduled_threads);
+      if (parse(body.scheduled_threads) && !INBOX_FORK_ROUTINES) {
+        throw new InboxError("routines_off", "Routines are disabled in this build.");
+      }
     },
     async answer(body: { scheduled_threads?: unknown }): Promise<ReturnType<typeof wire>> {
       if (body.scheduled_threads === undefined) return wire();
       const next = parse(body.scheduled_threads);
+      if (!INBOX_FORK_ROUTINES) {
+        if (next) throw new InboxError("routines_off", "Routines are disabled in this build.");
+        return wire();
+      }
       const was = on();
       deps.save(next);
       if ((deps.saved() === true) !== next) throw new InboxError("config_not_saved", "config.json could not be saved; nothing changed. A config.json that is not valid JSON is never written over: fix or remove it.");
@@ -106,6 +113,7 @@ export async function scheduledRoute(
 ): Promise<Response | null> {
   if (path !== "/api/inbox/scheduled" && !path.startsWith("/api/inbox/scheduled/")) return null;
   const { scheduled, json } = deps;
+  if (!INBOX_FORK_ROUTINES) return json({ error: "Routines are disabled in this build.", code: "routines_off" }, 404);
   // The window's merged read: this computer's routines (while they are on here) and every linked computer's, each
   // row with `machine`, and `computers`: which of them take routines, whether they are on there, and which are away.
   if (req.method === "GET" && path === "/api/inbox/scheduled" && deps.far && new URL(req.url).searchParams.get("machines") === "1") {

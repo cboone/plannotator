@@ -4,7 +4,7 @@
  * shell reads the same guide, never a second copy. The settings it depends on are read from config.json at each call,
  * as the CLI reads them at each run.
  */
-import { INBOX_CARD_ACTION_ON, INBOX_FORK_BOARD } from "@plannotator/core/inbox-types";
+import { INBOX_CARD_ACTION_ON, INBOX_FORK_BOARD, INBOX_FORK_ROUTINES } from "@plannotator/core/inbox-types";
 import { loadConfig } from "@plannotator/shared/config";
 import { getPlannotatorDataDir } from "@plannotator/shared/data-dir";
 import { inboxAgentWords } from "@plannotator/shared/inbox/connection";
@@ -31,7 +31,7 @@ export function inboxHelpText(command: readonly string[], topic?: string | null,
     board: INBOX_FORK_BOARD && INBOX_CARD_ACTION_ON && config.inboxBoard === true,
     steps: config.inboxSteps === true,
     // Never on Windows, where there are no routines.
-    scheduled: process.platform !== "win32" && config.inboxScheduledThreads === true,
+    scheduled: INBOX_FORK_ROUTINES && process.platform !== "win32" && config.inboxScheduledThreads === true,
     codeReview,
     branchReviews: codeReview && config.inboxBranchReviews === true,
     words: inboxAgentWords(config),

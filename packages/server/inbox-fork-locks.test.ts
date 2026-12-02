@@ -69,3 +69,47 @@ test("the fork refuses Board reads, writes and an old card tool call", async () 
   });
   expect(await answer.json()).toMatchObject({ result: { isError: true, content: [{ text: expect.stringContaining("board_off") }] } });
 });
+
+test("Routines stay off with a saved true value and never add a login item", async () => {
+  let adds = 0;
+  const w = await world({ inboxScheduledThreads: true }, {
+    scheduledLogin: {
+      add: async () => { adds++; return "added"; },
+      remove: async () => {},
+    },
+  });
+  if (process.platform !== "win32") {
+    expect(await (await w.get("/api/inbox/settings")).json()).toMatchObject({ scheduled_threads: { on: false } });
+    expect(await (await w.get("/api/inbox/capability")).json()).toMatchObject({ capabilities: { routines: { on: false } } });
+    for (const [path, body] of [
+      ["/api/inbox/settings", { scheduled_threads: { on: true } }],
+      ["/api/inbox/capability", { capability: "routines", on: true }],
+    ] as const) {
+      const answer = await w.post(path, body);
+      expect(answer.ok).toBe(false);
+      expect(await answer.json()).toMatchObject({ code: "routines_off" });
+    }
+  }
+  expect(w.config().inboxCapabilityFlips?.scheduled_threads).toBeUndefined();
+  expect(adds).toBe(0);
+});
+
+test("the fork refuses Routine read, creation, edit, approval and run requests", async () => {
+  const w = await world({ inboxScheduledThreads: true });
+  for (const suffix of ["", "?machines=1", "/sch_saved"]) {
+    const answer = await w.get("/api/inbox/scheduled" + suffix);
+    expect(answer.status).toBe(404);
+    expect(await answer.json()).toMatchObject({ code: "routines_off" });
+  }
+  for (const suffix of ["", "/preview", "/sch_saved", ...["on", "off", "run", "stop", "seen", "delete", "restore"].map((op) => "/sch_saved/" + op)]) {
+    const answer = await w.post("/api/inbox/scheduled" + suffix, { serverSession: w.server.serverSession });
+    expect(answer.status).toBe(404);
+    expect(await answer.json()).toMatchObject({ code: "routines_off" });
+  }
+  const answer = await fetch(w.origin + "/mcp", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "routine", arguments: {} } }),
+  });
+  expect(await answer.json()).toMatchObject({ result: { isError: true, content: [{ text: expect.stringContaining("routines_off") }] } });
+});
