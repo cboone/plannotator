@@ -14,8 +14,8 @@
  *     back from the archive).
  *   - Archive all: every thread the window's list holds (not archived). An
  *     open thread is resolved; a thread that came back from the archive gets
- *     Mark read instead, which sends it back there (resolving it again would
- *     do nothing).
+ *     Mark read instead, so its Undo can restore exactly the items Mark read
+ *     set aside.
  *
  * The Undo takes the thread ids the batch answered with, never "the
  * project", so it can only touch what the batch touched. A thread that no

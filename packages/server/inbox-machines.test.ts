@@ -462,6 +462,35 @@ describe("linked machines, on three real Inboxes", () => {
     }
   }, 90_000);
 
+  test("repeat archive closes returned items from either linked Inbox", async () => {
+    for (const [home, viewer] of [[A, B], [B, A]] as const) {
+      const agent = await agentOn(home);
+      try {
+        const root = await agent.send("Release follow-up.", { thread: "Archive return" });
+        const archive = () => agent.client.callTool({ name: "resolve_message", arguments: { message_id: root.thread_id } });
+        expect((await archive()).isError).not.toBe(true);
+        const reply = await agent.send(`${QUESTION(2)}\n\n:::action\nConfirm the release.\n:::`, { reply_to: root.message_id });
+        const remote = `/api/inbox/m/${home.id}`;
+        const states = async () => {
+          const { thread } = await getJson(viewer, `${remote}/threads/${root.thread_id}`);
+          return thread.messages.find((message: Json) => message.id === reply.message_id).questions.map((item: Json) => item.state);
+        };
+        expect(await states()).toEqual(["open", "open"]);
+        if (home === A) {
+          expect((await archive()).isError).not.toBe(true);
+        } else {
+          const response = await windowPost(viewer, `${remote}/messages/${root.message_id}/resolve`, {
+            resolved: true, idempotency_key: "repeat-archive",
+          });
+          expect(response.status).toBe(200);
+        }
+        expect(await states()).toEqual(["closed", "closed"]);
+      } finally {
+        await agent.client.close();
+      }
+    }
+  });
+
   test("2b. B's live sessions move its row on A with no record written: A's copy of the row does not go stale", async () => {
     const agent = await agentOn(B);
     try {

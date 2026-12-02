@@ -1911,8 +1911,8 @@ export class InboxStore {
   }
 
   /**
-   * A message's questions read as closed because the person archived its
-   * thread after it arrived. A message an agent sent after the archive line
+   * A message's questions read as closed when its thread was archived
+   * after it arrived. A message an agent sent after the archive line
    * (a reply that brings the thread back) keeps its questions live, so the
    * list places the thread by them; the thread stays resolved.
    */
@@ -5569,6 +5569,22 @@ export class InboxStore {
     return next;
   }
 
+  /** Open or picked items still visible on messages after a thread's archive line. */
+  archivedOpenItems(threadId: string): { questions: number; actions: number } {
+    const counts = { questions: 0, actions: 0 };
+    if (!this.isResolved(threadId)) return counts;
+    for (const messageId of this.threadMembers.get(threadId) ?? []) {
+      const message = this.messages.get(messageId);
+      if (!message || this.closedByArchive(message)) continue;
+      for (const id of this.messageQuestions.get(messageId) ?? []) {
+        const record = this.questions.get(id)!;
+        const state = inboxQuestionState(record, false);
+        if (state === "open" || state === "picked") counts[record.kind === "action" ? "actions" : "questions"] += 1;
+      }
+    }
+    return counts;
+  }
+
   /**
    * Resolve (or reopen) the thread a message belongs to. `by`: whose Archive
    * it is. The person's Archive ends a snooze. An agent's `resolve_message`
@@ -5580,18 +5596,21 @@ export class InboxStore {
     const root = this.messages.get(message.thread_id);
     if (!root) throw new InboxError("message_not_found", `No thread ${message.thread_id}.`);
     const isResolved = root.resolved_at !== null;
-    if (isResolved !== resolved) {
+    const pending = isResolved && resolved ? this.archivedOpenItems(root.id) : null;
+    if (isResolved !== resolved || (pending && (pending.questions > 0 || pending.actions > 0))) {
       const at = this.stamp();
-      // Unarchive drops a Mark read made while the thread was archived (on
+      // Replay recognizes a new archive by its changed timestamp, even when two archives share a clock tick.
+      const resolvedAt = resolved ? (at === root.resolved_at ? new Date(Date.parse(at) + 1).toISOString() : at) : null;
+      // Replacing or dropping an archive also drops a Mark read made while it stood (on
       // what came back): it covered only the part after the archive line, and
       // must not hold the reopened thread in Quiet over the questions the
       // archive had closed. Written in the same root line, so a replay agrees.
       const archiveSeq = this.archiveSeq(root.id);
-      const readWhileArchived = !resolved && archiveSeq !== null && root.person_read_seq != null && root.person_read_seq > archiveSeq;
+      const readWhileArchived = archiveSeq !== null && root.person_read_seq != null && root.person_read_seq > archiveSeq;
       this.appendMessage(
         {
           ...root,
-          resolved_at: resolved ? at : null,
+          resolved_at: resolvedAt,
           ...(readWhileArchived ? { person_read_seq: null, person_read_at: null, person_seen_before_read: undefined } : {}),
         },
         at,
