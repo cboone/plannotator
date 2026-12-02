@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { KeyboardSettings } from './KeyboardSettings';
-import { INBOX_SYSTEM_SWITCH_SHOWN, INBOX_TEXT_SIZES } from '@plannotator/core/inbox-types';
+import { INBOX_FORK_BOARD, INBOX_SYSTEM_SWITCH_SHOWN, INBOX_TEXT_SIZES } from '@plannotator/core/inbox-types';
 import type { InboxSound } from '../sound';
 import { SoundRow, Switch } from './SoundRow';
 import { type AgentToolHost, type InboxCookieHost, type InboxExperimentalSettings, type InboxStorageModel, type MachineView, type SettingsModel } from '../api';
@@ -1104,7 +1104,7 @@ export function SettingsPage(props: SettingsPageProps) {
   // Capabilities holds the Board and, below it, the Experimental group. Its row shows only while the Inbox has one
   // of them (an older Inbox has neither, and an empty page is worse than no row); its address still opens.
   const experimental = settings?.experimental && props.onToggleExperimental ? settings.experimental : null;
-  const board = settings?.board && props.onToggleBoard ? settings.board : null;
+  const board = INBOX_FORK_BOARD && settings?.board && props.onToggleBoard ? settings.board : null;
   const steps = settings?.steps && props.onToggleSteps ? settings.steps : null;
   // Decision mode's row: only from an Inbox that has the switch (an older one keeps it under Experimental, unread here).
   const decisionMode = settings?.decision_mode && props.onToggleDecisionMode ? settings.decision_mode : null;

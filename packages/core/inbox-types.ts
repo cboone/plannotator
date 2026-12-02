@@ -4952,3 +4952,5 @@ export const isInboxAgentFaceId = isId;
 // Settings → Capabilities' switches, for a linked computer's window and `plannotator inbox capability`. Exported here,
 // not as a subpath of its own: a new subpath needs a core release before the UI package publishes.
 export * from "./inbox-capability-switches";
+/** Capabilities available in this fork build. */
+export const INBOX_FORK_BOARD = false;

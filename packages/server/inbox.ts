@@ -484,6 +484,7 @@ import {
   INBOX_AGENT_LABELS,
   INBOX_AUTO_SEND_AFTER_MS,
   INBOX_CARD_ACTION_ON,
+  INBOX_FORK_BOARD,
   INBOX_NOTE_AGENT_IDS,
   type InboxAgentId,
   type InboxConnectReport,
@@ -3592,12 +3593,17 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
    * cached: turning it off takes effect at the next request, with no timer
    * and no lock. Cards are never deleted by it.
    */
-  const boardOn = () => INBOX_CARD_ACTION_ON && (options.board ?? loadConfig().inboxBoard === true);
+  const boardAvailable = INBOX_FORK_BOARD && INBOX_CARD_ACTION_ON;
+  const boardOn = () => boardAvailable && (options.board ?? loadConfig().inboxBoard === true);
   const saveBoard = (input: unknown, validateOnly = false) => {
     if (!input || typeof input !== "object" || Array.isArray(input) || typeof (input as { on?: unknown }).on !== "boolean" || Object.keys(input).some((key) => key !== "on")) {
       throw new InboxError("validation_error", "board: { on: boolean }.", { field: "board" });
     }
     const on = (input as { on: boolean }).on;
+    if (!boardAvailable) {
+      if (on) throw new InboxError("board_off", "The Board is disabled in this build.");
+      return { on: false };
+    }
     if (validateOnly) return { on: boardOn() };
     const was = boardOn();
     saveConfig({ inboxBoard: on });
@@ -3886,7 +3892,7 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
    * the person's (a `true` from 0.28.49's reveal, which turned it on at the claim, is theirs now and never touched), and
    * a test's `board` option decides it too.
    */
-  const boardUndecided = () => INBOX_CARD_ACTION_ON && options.board === undefined && loadConfig().inboxBoard === undefined;
+  const boardUndecided = () => boardAvailable && options.board === undefined && loadConfig().inboxBoard === undefined;
   /** The Checklist can be revealed only while config.json `inboxSteps` is unset, as the Board. */
   const stepsUndecided = () => options.steps === undefined && loadConfig().inboxSteps === undefined;
   /** Bro mode's offer, while config.json `inboxBro` is unset (the person never decided). */
@@ -5806,7 +5812,7 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
   const chosen = (read: (config: PlannotatorConfig) => unknown) => () => typeof read(loadConfig()) === "boolean";
   const capabilitySet = createCapabilitySet({
     switches: {
-      board: { on: boardOn, chosen: chosen((c) => c.inboxBoard), shared: () => INBOX_CARD_ACTION_ON && options.board === undefined, apply: (on) => saveBoard({ on }) },
+      board: { on: boardOn, chosen: chosen((c) => c.inboxBoard), shared: () => boardAvailable && options.board === undefined, apply: (on) => saveBoard({ on }) },
       steps: { on: stepsOn, chosen: chosen((c) => c.inboxSteps), shared: () => options.steps === undefined, apply: (on) => saveSteps({ on }) },
       scheduled_threads: { on: scheduledCap.on, chosen: chosen((c) => c.inboxScheduledThreads), shared: () => options.scheduled === undefined && scheduledCap.wire().scheduled_threads !== undefined, apply: (on) => scheduledCap.answer({ scheduled_threads: { on } }) },
       // Code review only holds Code review on here: neither given nor taken then (inbox-review-only.ts), so a linked computer is never changed by it, nor ends it.
@@ -8326,6 +8332,9 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
       if (fed) return fed;
 
       // The Board's cards (approval "inbox-board", step 1): the person's read and moves.
+      if (!boardAvailable && (path === "/api/inbox/cards" || path.startsWith("/api/inbox/cards/"))) {
+        return json({ error: "The Board is disabled in this build.", code: "board_off" }, 409);
+      }
       if (path === "/api/inbox/cards") {
         // Cards carry the person's notes: another site's read is refused, as on the other read routes.
         if (req.method === "GET") return crossSiteCardRead(req) ?? json(url.searchParams.get("machines") === "1" ? await mergedCardsModel(url) : cardsModel(url));

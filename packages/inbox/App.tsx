@@ -47,7 +47,7 @@ import { configStore } from '@plannotator/ui/config';
 import { selectionToolbarShowing } from './selectionToolbar';
 import { storage } from '@plannotator/ui/utils/storage';
 import { setSidebarSectionOpen } from './sidebarSections';
-import { inboxPullIsOpen, inboxPullStacks, type InboxDecision, type InboxHealth, type InboxListRow, type InboxListSection, type InboxQuestion, type InboxAgentRow, type InboxAgentsModel, type InboxPull, type InboxPullStack, type InboxTourChange, type InboxComposeLaunch, type InboxReaction, type InboxRestartAgents } from '@plannotator/core/inbox-types';
+import { INBOX_FORK_BOARD, inboxPullIsOpen, inboxPullStacks, type InboxDecision, type InboxHealth, type InboxListRow, type InboxListSection, type InboxQuestion, type InboxAgentRow, type InboxAgentsModel, type InboxPull, type InboxPullStack, type InboxTourChange, type InboxComposeLaunch, type InboxReaction, type InboxRestartAgents } from '@plannotator/core/inbox-types';
 import { DecisionMode } from './decisions/DecisionMode';
 import { DecisionPill } from './decisions/entry';
 import {
@@ -1242,7 +1242,7 @@ function Inbox() {
    * approval "inbox-board" 2026-10-26): null until the settings are read; an
    * Inbox that predates the switch always has it.
    */
-  const boardEnabled = settings ? (settings.board ? settings.board.on : true) : null;
+  const boardEnabled = INBOX_FORK_BOARD ? (settings ? (settings.board ? settings.board.on : true) : null) : false;
   boardOnRef.current = boardEnabled === true;
   const codeReviewOn = settings?.code_review?.on === true;
   // Chapter diagrams (Settings → Capabilities, under Code review; on unless turned off): off, the review skills a Send
@@ -3775,7 +3775,7 @@ function Inbox() {
   // The Board reveal (reveal.ts): the same calm moment, back on the list; the claim only stamps it, and the Board's own
   // first-visit dialog (BoardIntro) offers it: "Turn it on" turns it on (its sidebar row appears), "Not now" leaves it.
   const boardReveal = useBoardReveal({
-    due: lineLatch?.next === 'board',
+    due: INBOX_FORK_BOARD && lineLatch?.next === 'board',
     listLoaded: lineLatch !== null,
     firstRun,
     ...revealAt,

@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { INBOX_FORK_BOARD } from '@plannotator/core/inbox-types';
 import { Icon } from '../icons';
 import { SidebarTrigger } from '../shell/sidebar';
 
@@ -23,16 +24,20 @@ export function BoardOff({ onTurnOn, error }: { onTurnOn: () => void; error: str
           <Icon name="board" size={22} />
         </span>
         <h2>The Board is off</h2>
-        <p>
-          Turn it on for a page of the work in flight: one card per piece of work, in the column of its stage, that your agents keep current. Agents pick it up
-          in their next session. Turned off again, every card is kept.
-        </p>
-        <button type="button" className="ib-btn ib-pri" onClick={onTurnOn} data-board-turn-on="">
-          Turn it on
-        </button>
-        <p className="ib-boff-note" data-board-settings-link="">
-          The same switch is in <a href="#settings/capabilities">Settings → Capabilities</a>.
-        </p>
+        {INBOX_FORK_BOARD ? (
+          <>
+            <p>
+              Turn it on for a page of the work in flight: one card per piece of work, in the column of its stage, that your agents keep current. Agents pick it up
+              in their next session. Turned off again, every card is kept.
+            </p>
+            <button type="button" className="ib-btn ib-pri" onClick={onTurnOn} data-board-turn-on="">
+              Turn it on
+            </button>
+            <p className="ib-boff-note" data-board-settings-link="">
+              The same switch is in <a href="#settings/capabilities">Settings → Capabilities</a>.
+            </p>
+          </>
+        ) : <p>The Board is disabled in this build.</p>}
         {error && (
           <p className="ib-error" role="alert">
             {error}
