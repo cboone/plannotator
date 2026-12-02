@@ -1069,11 +1069,8 @@ const ERROR_STATUS: Record<string, number> = {
  * Fonts (`fonts.googleapis.com`, `fonts.gstatic.com`) or, for Hack, from its
  * one folder on jsDelivr (`DIFF_FONT_SOURCES`, shared/diff-fonts.ts; the menu's
  * table, ui/utils/diffFonts.ts, is checked against it by
- * inbox-code-fonts.test.ts). Only stylesheets and font files: no script, picture, media or
- * request comes from there. A srcdoc frame under this policy (an agent page's
- * small preview) inherits them, so such a page can make the browser fetch a
- * stylesheet or font from those two places when it is drawn (Google or
- * jsDelivr see the request), never from anywhere else.
+ * inbox-code-fonts.test.ts). HTML artifact tiles display source as text and use
+ * the Inbox's bundled preview font.
  */
 export const WINDOW_CSP = [
   "default-src 'self'",
@@ -1089,9 +1086,7 @@ export const WINDOW_CSP = [
   // folder, for the one-time dialogs' banners (core/inbox-personal-agents.ts),
   // and the launch dialog's art (ui utils/launchDialogWords.ts LAUNCH_ART_BASE).
   `img-src 'self' data: blob: ${PERSONAL_AGENTS_BANNER_BASE} https://plannotator.ai/launch/`,
-  // Video and audio as the pictures: an attached HTML page drawn as a srcdoc
-  // inherits this policy, so its `<video src="data:…">` (or a blob:) plays.
-  // Never from the web, for the same reason.
+  // Media in the window and its srcdoc frames uses this origin, data or blob.
   "media-src 'self' data: blob:",
   `font-src 'self' data: ${DIFF_FONT_SOURCES.files.join(" ")}`,
   "connect-src 'self'",

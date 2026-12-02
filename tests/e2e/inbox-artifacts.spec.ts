@@ -292,7 +292,7 @@ test('Artifacts swaps the messages for a grid, newest message first, with the ad
   await expect(tiles().nth(7)).toHaveAttribute('aria-label', /^mobile-pay-sketch\.png, PNG image, 900 × 1300, .+, from you at /);
   await expect(tiles().nth(9)).toHaveAttribute('aria-label', /^checkout-spec\.md, Markdown, .+, changed since it was sent$/);
   await expect(tiles().nth(2)).toHaveAttribute('aria-label', /^Download e2e-traces\.zip, ZIP file/);
-  // Previews: an image, the first lines of code, a diagram drawn, a page in a frame, a video's first frame, the changed chip.
+  // Previews: an image, code, a diagram, HTML source and a video's first frame.
   // (Previews load once a tile is near the screen: each is scrolled to first.)
   const near = async (i: number) => tiles().nth(i).scrollIntoViewIfNeeded();
   await near(0);
@@ -302,7 +302,10 @@ test('Artifacts swaps the messages for a grid, newest message first, with the ad
   await expect(tiles().nth(4).locator('img')).toHaveJSProperty('complete', true);
   await expect(tiles().nth(5).locator('video')).toHaveCount(1);
   await near(10);
-  await expect(tiles().nth(10).locator('iframe')).toHaveAttribute('sandbox', '');
+  const htmlTile = tiles().nth(10);
+  await expect(htmlTile.locator('iframe')).toHaveCount(0);
+  await expect(htmlTile.locator('code')).toContainText('<!doctype html>');
+  await expect(htmlTile.locator('code')).toHaveCSS('font-family', /Geist Mono Variable/);
   await expect(tiles().nth(9).locator('.ib-art-chg')).toHaveText('Changed since sent');
   await expect(tiles().nth(8)).toContainText('in text');
   await page.locator('[data-artifacts-view] h2').scrollIntoViewIfNeeded();

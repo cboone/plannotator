@@ -10,10 +10,11 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { InboxArtifactPin, InboxArtifactRow, InboxArtifactsPage } from '@plannotator/core/inbox-artifact-pins';
-import type { GuideArtifact } from './artifacts';
+import type { FileArtifact, GuideArtifact } from './artifacts';
 
 const hasDom = typeof document !== 'undefined';
 const { ArtifactsView } = (hasDom ? await import('./components/ArtifactsView') : {}) as typeof import('./components/ArtifactsView');
+const { InboxFileSourceProvider, useInboxFileSource } = (hasDom ? await import('./fileSource') : {}) as typeof import('./fileSource');
 const { ArtifactPinButton } = (hasDom ? await import('./components/ArtifactPinButton') : {}) as typeof import('./components/ArtifactPinButton');
 const { FullScreenMore } = (hasDom ? await import('./components/OpenIn') : {}) as typeof import('./components/OpenIn');
 const { AttachmentTiles } = (hasDom ? await import('./components/AttachmentTiles') : {}) as typeof import('./components/AttachmentTiles');
@@ -102,6 +103,42 @@ function grid() {
   return mount(<ArtifactsView threadId={THREAD} artifacts={[0, 1, 2, 3, 4].map(guide)} annotationCounts={new Map()} openId={null} onOpen={() => {}} onOpenGuide={() => {}} />);
 }
 const tilesIn = (el: Element, selector: string) => [...el.querySelectorAll<HTMLElement>(`${selector} [data-artifact-tile]`)].map((t) => t.getAttribute('data-artifact-tile'));
+
+test.skipIf(!hasDom)('HTML attachment tiles show inert source until opened', async () => {
+  const html = '<link rel="stylesheet" href="https://example.invalid/sample.css"><p>Example</p>';
+  const artifact: FileArtifact = {
+    type: 'file', messageId: 'msg_example', sender: 'Agent', sentAt: '11:05 AM',
+    at: '2026-11-07T11:05:00.000Z', fromPerson: false, host: 'claude-code', inline: false, alsoIds: [],
+    attachment: {
+      id: 'att_html_preview', name: 'preview.html', path: '/work/preview.html', kind: 'html',
+      sent_sha256: 'a'.repeat(64), size: html.length, message_id: 'msg_example', current: null,
+    } as FileArtifact['attachment'],
+  };
+  let opened = false;
+  function Harness() {
+    const source = useInboxFileSource();
+    return (
+      <InboxFileSourceProvider source={{ ...source, view: async () => ({ text: html, html }) as Awaited<ReturnType<typeof source.view>> }}>
+        <ArtifactsView artifacts={[artifact]} annotationCounts={new Map()} openId={null} onOpen={() => { opened = true; }} onOpenGuide={() => {}} />
+      </InboxFileSourceProvider>
+    );
+  }
+  const observer = globalThis.IntersectionObserver;
+  let el: HTMLElement;
+  try {
+    Reflect.deleteProperty(globalThis, 'IntersectionObserver');
+    el = mount(<Harness />);
+  } finally {
+    globalThis.IntersectionObserver = observer;
+  }
+  await settle();
+  const tile = el.querySelector<HTMLButtonElement>('[data-artifact-kind="html"]')!;
+  expect(tile.querySelector('code')?.textContent).toBe(html);
+  expect(tile.querySelector('iframe, link')).toBeNull();
+  expect(opened).toBe(false);
+  act(() => tile.click());
+  expect(opened).toBe(true);
+});
 
 test.skipIf(!hasDom)('the Pinned group comes first, the newest pin first; Everything else keeps the grid order', () => {
   // Pinned guide 1, then guide 3 (pin order); this thread's only.

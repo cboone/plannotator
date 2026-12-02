@@ -12,8 +12,8 @@
  *
  * Previews load only once a tile is near the screen: an image's thumbnail,
  * a video's first frame and length, the first lines of a document or code
- * file, a diagram drawn small, an HTML page drawn small in a frame that runs
- * no script, a typed face for anything else, the guide's own face.
+ * file, a diagram drawn small, HTML source, a typed face for anything else,
+ * or the guide's own face. Opening an HTML file loads its document.
  *
  * Pins (approval "inbox-artifact-stars"; the word is Pin): a card's pin (on
  * hover, and always once pinned) marks it to come back to. The thread's pinned
@@ -115,13 +115,13 @@ export function artifactLabel(artifact: Artifact, comments: number): string {
 
 /** A tile's preview loads once it comes this near the screen... */
 const LOAD_MARGIN = '300px 0px';
-/** ...and unloads (an HTML frame, a video, an image, a drawn diagram) once it is this far away. */
+/** ...and unloads once it is this far away. */
 const UNLOAD_MARGIN = '2000px 0px';
 
 /**
  * Whether a tile is on screen or near it: its preview is drawn then, never
  * for the whole grid at once, and dropped again once the tile is far off
- * screen, so a long thread never keeps every page frame and video alive.
+ * screen, so a long thread never keeps every video alive.
  */
 export function useNear<T extends Element>(): [React.RefObject<T | null>, boolean] {
   const ref = useRef<T>(null);
@@ -155,9 +155,9 @@ const PREVIEW_MAX_BYTES = 256 * 1024;
 /** How many text previews the window keeps (the newest used; at most 256 KB each). */
 const PREVIEW_CACHE_MAX = 48;
 /** Reads kept by file version: the grid opens, closes and scrolls back without reading again. */
-const previewCache = new Map<string, Promise<{ text: string; html: string | null }>>();
+const previewCache = new Map<string, Promise<string>>();
 
-export function previewOf(source: InboxFileSource, attachment: InboxAttachmentState): Promise<{ text: string; html: string | null }> {
+export function previewOf(source: InboxFileSource, attachment: InboxAttachmentState): Promise<string> {
   const version = readableVersion(attachment);
   const key = `${attachment.id}:${version}:${version === 'current' ? (attachment.current?.sha256 ?? '') : attachment.sent_sha256}`;
   let cached = previewCache.get(key);
@@ -167,7 +167,7 @@ export function previewOf(source: InboxFileSource, attachment: InboxAttachmentSt
     previewCache.set(key, cached);
     return cached;
   }
-  cached = source.view(attachment, version).then((view) => ({ text: view.text, html: view.html ?? null }));
+  cached = source.view(attachment, version).then((view) => view.text);
   // A failed read is not kept: the next time the grid shows it, it reads again.
   cached.catch(() => previewCache.delete(key));
   previewCache.set(key, cached);
@@ -190,7 +190,7 @@ export function typedIcon(kind: InboxAttachmentKind): IconName {
 }
 
 /** The first lines of a text file, as a document's face reads them: headings bold, nothing rendered. */
-function TextLines({ text, code }: { text: string; code: boolean }) {
+export function TextLines({ text, code }: { text: string; code: boolean }) {
   const lines = text.replace(/^﻿/, '').split(/\r?\n/).slice(0, 14).map((line) => (line.length > 160 ? `${line.slice(0, 160)}…` : line));
   if (code) return <code className="ib-art-code">{lines.join('\n')}</code>;
   return (
@@ -213,40 +213,18 @@ function TextLines({ text, code }: { text: string; code: boolean }) {
   );
 }
 
-/** An HTML page drawn small: its own markup in a frame that runs no script and takes no pointer or focus. */
-export function PageFrame({ html }: { html: string }) {
-  const box = useRef<HTMLSpanElement>(null);
-  const [scale, setScale] = useState(0.2);
-  useEffect(() => {
-    const el = box.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => {
-      const width = el.getBoundingClientRect().width;
-      if (width > 0) setScale(width / PAGE_WIDTH);
-    });
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-  return (
-    <span ref={box} className="ib-art-frame" aria-hidden="true" inert>
-      <iframe title="" srcDoc={html} sandbox="" tabIndex={-1} loading="lazy" style={{ transform: `scale(${scale})` }} />
-    </span>
-  );
-}
-const PAGE_WIDTH = 1024;
-
 /** The face of a file: what it is, at a glance. Also the Artifacts wall's (ArtifactsWall.tsx). */
 function FileFace({ artifact, near }: { artifact: FileArtifact; near: boolean }) {
   const { attachment } = artifact;
   const source = useInboxFileSource();
   const kind = readInboxAttachmentKind(attachment.kind);
   const version = readableVersion(attachment);
-  const [preview, setPreview] = useState<{ text: string; html: string | null } | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const wantsText = kind === 'markdown' || kind === 'text' || kind === 'code' || kind === 'html' || kind === 'mermaid' || kind === 'graphviz';
   const small = (attachment.current?.size ?? attachment.size) <= PREVIEW_MAX_BYTES;
   useEffect(() => {
-    // Far off screen: the drawn preview goes (a page frame, a diagram); the read stays cached.
+    // Far off screen: the drawn preview goes, and the read stays cached.
     if (!near) {
       setPreview(null);
       return;
@@ -304,7 +282,7 @@ function FileFace({ artifact, near }: { artifact: FileArtifact; near: boolean })
   if (kind === 'html') {
     return (
       <span className="ib-art-prev ib-art-f-page" data-face="html">
-        {preview?.html ? <PageFrame html={preview.html} /> : typed}
+        {preview !== null ? <TextLines text={preview} code /> : typed}
         <span className="ib-art-ext">HTML</span>
       </span>
     );
@@ -312,7 +290,7 @@ function FileFace({ artifact, near }: { artifact: FileArtifact; near: boolean })
   if (kind === 'mermaid' || kind === 'graphviz') {
     return (
       <span className="ib-art-prev ib-art-f-diagram" data-face="diagram">
-        {preview ? <ArtifactDiagramFace kind={kind} source={preview.text} fallback={typed} /> : typed}
+        {preview ? <ArtifactDiagramFace kind={kind} source={preview} fallback={typed} /> : typed}
         <span className="ib-art-ext">{typeMark(attachment)}</span>
       </span>
     );
@@ -320,7 +298,7 @@ function FileFace({ artifact, near }: { artifact: FileArtifact; near: boolean })
   if (kind === 'markdown' || kind === 'text' || kind === 'code') {
     return (
       <span className={`ib-art-prev ${kind === 'code' ? 'ib-art-f-code' : 'ib-art-f-doc'}`} data-face={kind === 'code' ? 'code' : 'text'}>
-        {preview ? <TextLines text={preview.text} code={kind === 'code'} /> : typed}
+        {preview ? <TextLines text={preview} code={kind === 'code'} /> : typed}
         <span className="ib-art-ext">{typeMark(attachment)}</span>
       </span>
     );
