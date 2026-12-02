@@ -1423,21 +1423,20 @@ class ThreadStateModel {
         if (message.addressed) thread.messages[thread.messages.length - 1]!.addressed = { delivered: false };
         return "ok";
       }
-      case "resolve":
-        if (thread.resolved === op.resolved) return "ok";
-        if (op.resolved) {
-          thread.resolved = true;
-          thread.archive = tick;
-        } else {
-          // Unarchive drops a Mark read made while archived.
-          if (thread.read !== null && thread.read > thread.archive) {
-            thread.read = null;
-            thread.seenBeforeRead = undefined;
-          }
-          thread.resolved = false;
-          thread.archive = 0;
+      case "resolve": {
+        if (!thread.resolved && !op.resolved) return "ok";
+        if (thread.resolved && op.resolved) {
+          const { open, picked } = this.counts(thread);
+          if (open === 0 && picked === 0) return "ok";
         }
+        if (thread.resolved && thread.read !== null && thread.read > thread.archive) {
+          thread.read = null;
+          thread.seenBeforeRead = undefined;
+        }
+        thread.resolved = op.resolved;
+        thread.archive = op.resolved ? tick : 0;
         return "ok";
+      }
       case "seen": {
         // A look covers every agent message so far, or, capped (`through_seq`),
         // those written at or before the message it names (any thread's: a seq
