@@ -38,7 +38,8 @@ import { homedir } from "node:os";
 import { basename } from "node:path";
 import { inboxHasUnsent, inboxRowArchived } from "@plannotator/shared/inbox/list";
 import { INBOX_CROSS_SITE_BODY, INBOX_MACHINE_WINDOW_ONLY_BODY, INBOX_WINDOW_ONLY_BODY, isCrossSiteRequest, isWindowRequest } from "./inbox-cross-site";
-import type { InboxReplyDraftRow } from "@plannotator/core/inbox-types";
+import { INBOX_FORK_CODE_REVIEW, type InboxReplyDraftRow } from "@plannotator/core/inbox-types";
+import { isShipInstruction } from "@plannotator/core/inbox-pull-handoff";
 import type { InboxComposeProject, InboxComposeSession, InboxDraft, InboxDraftStatus, InboxLaunchFrom, InboxMessage, InboxProject, InboxSentFrom } from "@plannotator/core/inbox-types";
 import { checkServerSession, INBOX_SERVER_SESSION_MISMATCH_ERROR, serverSessionMismatchBody } from "@plannotator/core/server-session";
 import { deleteInboxDraft, inboxDraftUploadIds, listInboxDrafts, saveInboxDraft } from "@plannotator/shared/inbox/drafts";
@@ -194,6 +195,10 @@ export function createInboxCompose(options: {
     // Words or files, as a reply takes (approval "inbox-paste-attachment"): a long paste attached alone is a message.
     if (typeof body.body !== "string" || (body.body.trim() === "" && uploads.length === 0)) {
       throw new InboxError("validation_error", "body: write a message.", { field: "body" });
+    }
+    // An older linked window sends the Ship instruction through Compose before it creates the Ship record.
+    if (!INBOX_FORK_CODE_REVIEW && isShipInstruction(body.body)) {
+      throw new InboxError("code_review_off", "Ship is disabled in this build.");
     }
     // Launch: the folder and the agent are checked first; nothing is written when either fails.
     const launchTarget = options.launch?.target(body.to) ?? null;

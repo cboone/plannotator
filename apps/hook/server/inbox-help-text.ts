@@ -4,7 +4,7 @@
  * shell reads the same guide, never a second copy. The settings it depends on are read from config.json at each call,
  * as the CLI reads them at each run.
  */
-import { INBOX_CARD_ACTION_ON, INBOX_FORK_BOARD, INBOX_FORK_ROUTINES } from "@plannotator/core/inbox-types";
+import { INBOX_CARD_ACTION_ON, INBOX_FORK_BOARD, INBOX_FORK_CODE_REVIEW, INBOX_FORK_ROUTINES } from "@plannotator/core/inbox-types";
 import { loadConfig } from "@plannotator/shared/config";
 import { getPlannotatorDataDir } from "@plannotator/shared/data-dir";
 import { inboxAgentWords } from "@plannotator/shared/inbox/connection";
@@ -24,7 +24,7 @@ export const INBOX_HELP_TOPIC_NAMES: readonly string[] = Object.keys(INBOX_HELP_
 export function inboxHelpText(command: readonly string[], topic?: string | null, options: { quiet?: boolean; agentEnvironment?: AgentEnvironment } = {}): string | null {
   if (topic) return INBOX_HELP_TOPICS[topic] ?? null;
   const config = loadConfig({ quiet: options.quiet === true });
-  const codeReview = config.inboxCodeReview === true;
+  const codeReview = INBOX_FORK_CODE_REVIEW && config.inboxCodeReview === true;
   return formatInboxHelp({
     command,
     dataDir: getPlannotatorDataDir(),

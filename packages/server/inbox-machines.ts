@@ -25,7 +25,8 @@
  *    (`link-back`, `unlink`).
  */
 
-import { INBOX_LINKED_MARKS, inboxPullUrlOfKey, inboxRowArchived, isInboxId, type InboxAgentsGroup, type InboxCardWire, type InboxInitiative, type InboxListRow, type InboxMachineAccountsRead, type InboxSentFrom, type InboxTagColours } from "@plannotator/core/inbox-types";
+import { INBOX_FORK_BOARD, INBOX_FORK_CODE_REVIEW, INBOX_FORK_ROUTINES, INBOX_LINKED_MARKS, inboxPullUrlOfKey, inboxRowArchived, isInboxId, type InboxAgentsGroup, type InboxCardWire, type InboxInitiative, type InboxListRow, type InboxMachineAccountsRead, type InboxSentFrom, type InboxTagColours } from "@plannotator/core/inbox-types";
+import { isShipInstruction } from "@plannotator/core/inbox-pull-handoff";
 import { checkServerSession, INBOX_SERVER_SESSION_MISMATCH_ERROR, serverSessionMismatchBody } from "@plannotator/core/server-session";
 import { InboxError, inboxDir } from "@plannotator/shared/inbox/schema";
 import { inboxSnoozeRefusal, inboxSnoozeRunning } from "@plannotator/core/inbox-snooze";
@@ -1076,6 +1077,12 @@ export function createInboxMachines(context: InboxMachinesContext) {
     if (/%2e|%2f|%5c|\\/i.test(route) || segments.some((segment) => segment === "" || segment === "." || segment === "..")) {
       return json({ error: "Not a forwarded route.", code: "not_found" }, 404);
     }
+    const surface = safeDecode(segments[0]!);
+    if (!INBOX_FORK_BOARD && surface === "cards") return json({ error: "The Board is disabled in this build.", code: "board_off" }, 409);
+    if (!INBOX_FORK_ROUTINES && surface === "scheduled") return json({ error: "Routines are disabled in this build.", code: "routines_off" }, 404);
+    if (!INBOX_FORK_CODE_REVIEW && safeDecode(route) === "ships" && req.method === "POST") {
+      return json({ error: "Ship is disabled in this build.", code: "code_review_off" }, 409);
+    }
     // Older linked Inboxes may still serve Run or Secret. Keep those routes out of this fork's forward.
     if (/^messages\/[^/]+\/(run|secret)$/.test(safeDecode(route))) {
       return json({ error: "Not a forwarded route.", code: "not_found" }, 404);
@@ -1183,6 +1190,9 @@ export function createInboxMachines(context: InboxMachinesContext) {
     }
     // Every other write is a JSON body, whatever its Content-Type says, and goes through the outbox, but draft text.
     const body = await context.readBody(req);
+    if (!INBOX_FORK_CODE_REVIEW && safeDecode(route) === "messages" && isShipInstruction(body.body)) {
+      return json({ error: "Ship is disabled in this build.", code: "code_review_off" }, 409);
+    }
     // Draft text (rule 8's `draft`): the reply-draft module's, never the outbox's (`submit` refuses it).
     const draftWrite = kind === "draft" ? MACHINE_DRAFT_ROUTE.exec(route) : null;
     // A reply draft SAVE from a page an earlier run of this same Inbox served is taken, as this Inbox's own drafts take

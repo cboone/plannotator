@@ -6,6 +6,7 @@
  * page is open, a reconnect, and the window shown again while a run is under way (CONTRACT.md section 4).
  */
 import { useEffect, useSyncExternalStore } from 'react';
+import { INBOX_FORK_ROUTINES } from '@plannotator/core/inbox-types';
 import type { InboxScheduledRow } from '@plannotator/core/inbox-scheduled-types';
 import type { InboxEvent, SettingsModel } from '../api';
 import { linkedMachinesWith, onLinkedMachines, onLinkedMachinesListed } from '../inboxUrl';
@@ -46,7 +47,7 @@ function emit(next: Partial<ScheduledSnapshot>) {
 setRoutineRowReader((id) => snap.rows?.find((row) => row.id === id) ?? null);
 
 /** Something to read: Routines on here, or a linked computer that takes them (once the settings are read). */
-const wanted = () => on === true || (on !== null && linkedMachinesWith(ROUTINES_MARK).length > 0);
+const wanted = () => INBOX_FORK_ROUTINES && (on === true || (on !== null && linkedMachinesWith(ROUTINES_MARK).length > 0));
 
 /** A linked computer has Routines on, so its routines can be listed and made from here. */
 export const farRoutinesOn = (s: Pick<ScheduledSnapshot, 'computers'>): boolean => s.computers.some((c) => c.on);
@@ -177,7 +178,7 @@ export function useScheduledOn(settings: Pick<SettingsModel, 'scheduled_threads'
   // here it only watches, so the window reads nothing more than it did before linked computers; off, it reads, so a
   // linked computer's routines can offer the page.
   const far = useSyncExternalStore(value ? watch : subscribe, farOnNow, farOnNow);
-  return value || far;
+  return INBOX_FORK_ROUTINES && (value || far);
 }
 
 /** Saved rows go in at once, before the read again. */

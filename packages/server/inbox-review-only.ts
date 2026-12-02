@@ -14,7 +14,7 @@
  * On the wire it is the Settings row's switch, Full Inbox: `full_inbox: { on }`, on = the full Inbox. `chosen`: the
  * person was in the mode at some point (the row shows then, so they can switch back and forth).
  */
-import type { InboxCapabilitySetKey } from "@plannotator/core/inbox-types";
+import { INBOX_FORK_CODE_REVIEW, type InboxCapabilitySetKey } from "@plannotator/core/inbox-types";
 import type { PlannotatorConfig } from "@plannotator/shared/config";
 import { inboxAgentWords, type InboxAgentWords } from "@plannotator/shared/inbox/connection";
 import { REVEAL_PATIENCE_MS } from "@plannotator/shared/inbox/reveals";
@@ -55,8 +55,8 @@ const NOT_SAVED ="config.json could not be saved; nothing changed. A config.json
 
 export function createReviewOnly(host: ReviewOnlyHost) {
   /** Code review only, in effect: the setting alone. */
-  const on = () => host.fixed ?? host.load().inboxReviewOnly === true;
-  const chosen = () => host.fixed !== undefined || typeof host.load().inboxReviewOnly === "boolean";
+  const on = () => INBOX_FORK_CODE_REVIEW && (host.fixed ?? host.load().inboxReviewOnly === true);
+  const chosen = () => INBOX_FORK_CODE_REVIEW && (host.fixed !== undefined || typeof host.load().inboxReviewOnly === "boolean");
   return {
     on,
     chosen,
@@ -85,6 +85,10 @@ export function createReviewOnly(host: ReviewOnlyHost) {
         throw new InboxError("validation_error", "full_inbox: { on: boolean }.", { field: "full_inbox" });
       }
       const full = (input as { on: boolean }).on;
+      if (!INBOX_FORK_CODE_REVIEW) {
+        if (!full) throw new InboxError("code_review_off", "Reviews-only is disabled in this build.");
+        return { on: true, chosen: true };
+      }
       if (validateOnly) return { on: !on(), chosen: true };
       const was = on();
       // Code review is saved on with it both ways: switching to the full Inbox never leaves it off.

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { KeyboardSettings } from './KeyboardSettings';
-import { INBOX_FORK_BOARD, INBOX_FORK_ROUTINES, INBOX_SYSTEM_SWITCH_SHOWN, INBOX_TEXT_SIZES } from '@plannotator/core/inbox-types';
+import { INBOX_FORK_BOARD, INBOX_FORK_CODE_REVIEW, INBOX_FORK_ROUTINES, INBOX_SYSTEM_SWITCH_SHOWN, INBOX_TEXT_SIZES } from '@plannotator/core/inbox-types';
 import type { InboxSound } from '../sound';
 import { SoundRow, Switch } from './SoundRow';
 import { type AgentToolHost, type InboxCookieHost, type InboxExperimentalSettings, type InboxStorageModel, type MachineView, type SettingsModel } from '../api';
@@ -1109,7 +1109,7 @@ export function SettingsPage(props: SettingsPageProps) {
   // Decision mode's row: only from an Inbox that has the switch (an older one keeps it under Experimental, unread here).
   const decisionMode = settings?.decision_mode && props.onToggleDecisionMode ? settings.decision_mode : null;
   const scheduled = INBOX_FORK_ROUTINES && settings?.scheduled_threads && props.onToggleScheduled ? settings.scheduled_threads : null;
-  const codeReview = settings?.code_review && props.onToggleCodeReview ? settings.code_review : null;
+  const codeReview = INBOX_FORK_CODE_REVIEW && settings?.code_review && props.onToggleCodeReview ? settings.code_review : null;
   const system = settings?.system && props.onToggleSystem ? settings.system : null;
   const chapterDiagrams = settings?.chapter_diagrams && props.onToggleChapterDiagrams ? settings.chapter_diagrams : null;
   const bro = settings?.bro && props.onToggleBro ? settings.bro : null;
@@ -1348,7 +1348,7 @@ export function SettingsPage(props: SettingsPageProps) {
               experimental={experimental}
               onToggleExperimental={props.onToggleExperimental}
               experimentalHeading={experimentalHeading}
-              fullInbox={[settings?.full_inbox, props.onToggleFullInbox]}
+              fullInbox={INBOX_FORK_CODE_REVIEW ? [settings?.full_inbox, props.onToggleFullInbox] : [undefined, undefined]}
             />
             </>
           ) : (

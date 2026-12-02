@@ -1,8 +1,14 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { shipMessage, type InboxShip } from "@plannotator/core/inbox-pull-handoff";
+import { INBOX_FORK_CODE_REVIEW } from "@plannotator/core/inbox-types";
+import { runInboxCapabilityCommand } from "../../apps/hook/server/inbox-capability-command";
+import { runInboxReviewCommand } from "../../apps/hook/server/inbox-review-command";
 import { startInboxServer, type InboxServer, type InboxServerOptions } from "./inbox";
+import { createInboxShipStore } from "./inbox-ship-store";
+import { createInboxShipWatch } from "./inbox-ship-watch";
 
 const worlds: { root: string; server?: InboxServer }[] = [];
 const previousDataDir = process.env.PLANNOTATOR_DATA_DIR;
@@ -16,13 +22,14 @@ afterEach(() => {
   else process.env.PLANNOTATOR_DATA_DIR = previousDataDir;
 });
 
-async function world(config: Record<string, unknown>, options: Partial<InboxServerOptions> = {}) {
+async function world(config: Record<string, unknown>, options: Partial<InboxServerOptions> = {}, beforeStart?: (root: string) => void) {
   const root = mkdtempSync(join(tmpdir(), "plannotator-fork-locks-"));
   const fixture: (typeof worlds)[number] = { root };
   worlds.push(fixture);
   const file = join(root, "config.json");
   writeFileSync(file, JSON.stringify({ updateCheck: false, ...config }));
   process.env.PLANNOTATOR_DATA_DIR = root;
+  beforeStart?.(root);
   const server = await startInboxServer({ dataDir: root, binaryPath: null, readProjectRepo: async () => null, ...options });
   fixture.server = server;
   const origin = `http://127.0.0.1:${server.port}`;
@@ -32,7 +39,7 @@ async function world(config: Record<string, unknown>, options: Partial<InboxServ
     headers: { Origin: origin, "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  return { server, origin, get, post, config: () => JSON.parse(readFileSync(file, "utf8")) };
+  return { root, server, origin, get, post, config: () => JSON.parse(readFileSync(file, "utf8")) };
 }
 
 test("Board stays off with a saved true value and refuses settings and capability writes", async () => {
@@ -112,4 +119,149 @@ test("the fork refuses Routine read, creation, edit, approval and run requests",
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "routine", arguments: {} } }),
   });
   expect(await answer.json()).toMatchObject({ result: { isError: true, content: [{ text: expect.stringContaining("routines_off") }] } });
+});
+
+test("all three capability settings read off even with saved true values and Reviews-only selected", async () => {
+  const w = await world({ inboxBoard: true, inboxScheduledThreads: true, inboxCodeReview: true, inboxReviewOnly: true });
+  expect(await (await w.get("/api/inbox/settings")).json()).toMatchObject({
+    board: { on: false },
+    ...(process.platform === "win32" ? {} : { scheduled_threads: { on: false } }),
+    code_review: { on: false },
+    full_inbox: { on: true },
+  });
+  expect(await (await w.get("/api/inbox/capability")).json()).toMatchObject({ capabilities: { code_review: { on: false } } });
+  for (const [path, body] of [
+    ["/api/inbox/settings", { code_review: { on: true } }],
+    ["/api/inbox/settings", { full_inbox: { on: false } }],
+    ["/api/inbox/capability", { capability: "code_review", on: true }],
+  ] as const) {
+    const answer = await w.post(path, body);
+    expect(answer.ok).toBe(false);
+    expect(await answer.json()).toMatchObject({ code: "code_review_off" });
+  }
+});
+
+test("the Reviews-only CLI refuses before inspecting, saving or starting an Inbox", async () => {
+  const unexpected = () => { throw new Error("Reviews-only CLI tried to proceed"); };
+  const errors: string[] = [];
+  const result = await runInboxReviewCommand({
+    firstRun: true, load: unexpected, save: unexpected, markOn: unexpected,
+    runningInbox: unexpected, ensureInbox: unexpected, openUrl: unexpected,
+    stdout: unexpected, stderr: (line) => errors.push(line),
+  });
+  expect(result).toBe(1);
+  expect(errors).toEqual([expect.stringContaining("code_review_off")]);
+});
+
+const oldShip: InboxShip = {
+  id: "shp_saved", key: "gh:github.com:sample/project:42", platform: "github",
+  url: "https://github.com/sample/project/pull/42", title: "Sample PR", number: 42, repo: "sample/project", host: "github.com",
+  project_id: "prj_saved", thread_id: "msg_saved", agent: { host: "claude-code", session: "ses_saved", name: "Claude Code" },
+  started_at: "2026-11-26T10:00:00Z", state: "shipping", reason: null, ended_at: null, merged_at: null,
+  seen: null, fails: {}, told: [], log: [], bound: true,
+};
+
+test("both Ship POST forms refuse and Compose does not publish a Ship instruction", async () => {
+  const w = await world({ inboxCodeReview: true });
+  for (const body of [
+    { key: oldShip.key, thread_id: oldShip.thread_id, to: oldShip.agent },
+    { key: oldShip.key, thread_id: oldShip.thread_id, started: true },
+  ]) {
+    const answer = await w.post("/api/inbox/ships", { ...body, serverSession: w.server.serverSession });
+    expect(answer.status).toBe(409);
+    expect(await answer.json()).toMatchObject({ code: "code_review_off" });
+  }
+  const body = shipMessage({ ...oldShip, head: "feature", base: "main", head_repo: null, mine: true, author: null });
+  const answer = await w.post("/api/inbox/messages", { body, idempotency_key: "ship-new-thread", to: oldShip.agent, serverSession: w.server.serverSession });
+  expect(answer.ok).toBe(false);
+  expect(await answer.json()).toMatchObject({ code: "code_review_off" });
+});
+
+test("a Ship saved on disk is not watched and can still be stopped", async () => {
+  const w = await world({ inboxCodeReview: true }, {}, (root) => createInboxShipStore(root).put(oldShip));
+  const disk = createInboxShipStore(w.root);
+  expect(disk.byId(oldShip.id)?.state).toBe("shipping");
+  let reads = 0;
+  const watch = createInboxShipWatch({
+    ships: disk,
+    available: INBOX_FORK_CODE_REVIEW,
+    read: async () => { reads++; return null; },
+    note: () => { throw new Error("A locked Ship woke the agent"); },
+  });
+  try {
+    watch.resume();
+    await watch.tick();
+    await watch.look(oldShip.key);
+    expect(reads).toBe(0);
+  } finally {
+    watch.close();
+  }
+  const stopped = await w.post("/api/inbox/ships/stop", { id: oldShip.id, serverSession: w.server.serverSession });
+  expect(stopped.status).toBe(200);
+  expect(await stopped.json()).toMatchObject({ ship: { id: oldShip.id, state: "stopped" } });
+  expect(createInboxShipStore(w.root).byId(oldShip.id)?.state).toBe("stopped");
+});
+
+test("the capability CLI surfaces each fork refusal from the local Inbox", async () => {
+  const w = await world({});
+  for (const [capability, code] of [["board", "board_off"], ["code_review", "code_review_off"], ["routines", "routines_off"]]) {
+    if (capability === "routines" && process.platform === "win32") continue;
+    const errors: string[] = [];
+    const result = await runInboxCapabilityCommand([capability!, "on"], {
+      cwd: w.root,
+      env: { CODEX_THREAD_ID: "019a2b3c-1111-7222-8333-444455556666" },
+      ensureRunning: async () => { throw new Error("CLI should use the Inbox fixture"); },
+      fetchRoute: (path, init) => fetch(w.origin + path, { ...init, headers: { "Content-Type": "application/json" } }),
+      out: () => { throw new Error("a refused capability has no stdout"); },
+      err: (line) => errors.push(line),
+    });
+    expect(result).toBe(1);
+    expect(errors).toEqual([expect.stringContaining(code!)]);
+  }
+});
+
+test("a linked Inbox cannot flip the locked capabilities, while a Checklist flip still syncs", async () => {
+  const peer = "ibx_01K0000000000000000000000Q";
+  const self = "ibx_01K00000000000000000000009";
+  const stamp = { on: true, at: Date.now(), by: peer };
+  const called: string[] = [];
+  const door = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    idleTimeout: 0,
+    fetch(req) {
+      const route = new URL(req.url).pathname.replace("/api/inbox/device/", "");
+      called.push(route);
+      if (route === "health") return Response.json({ ok: true, inbox_id: peer, machine_links: 1, version: "0.29.10" });
+      if (route === "events") return new Response(new ReadableStream({
+        start: (controller) => controller.enqueue(new TextEncoder().encode('event: hello\ndata: {"cursor":0}\n\n')),
+      }), { headers: { "Content-Type": "text/event-stream" } });
+      if (route === "threads") return Response.json({
+        cursor: 0, sections: [], projects: [], pins: [], marks: ["capability-set", "cards", "routines", "ships"],
+        capability_set: { board: stamp, code_review: stamp, scheduled_threads: stamp, steps: stamp },
+      });
+      return Response.json({ ok: true });
+    },
+  });
+  try {
+    const w = await world({ inboxBoard: false, inboxCodeReview: false, inboxScheduledThreads: false, inboxSteps: false }, { phones: false }, (root) => {
+      const dir = join(root, "inbox");
+      mkdirSync(dir);
+      writeFileSync(join(dir, "machines.json"), JSON.stringify({
+        v: 1, self: { id: self },
+        links: [{ id: peer, name: "Test peer", token: "tok_test", transport: { kind: "tailnet", url: `http://127.0.0.1:${door.port}` }, device_id: null, linked_at: new Date().toISOString() }],
+      }));
+    });
+    for (let tries = 0; tries < 200 && w.config().inboxSteps !== true; tries++) await Bun.sleep(10);
+    expect(w.config()).toMatchObject({ inboxSteps: true, inboxBoard: false, inboxCodeReview: false, inboxScheduledThreads: false });
+    const base = "/api/inbox/m/" + peer;
+    for (const [route, code] of [["cards", "board_off"], ["scheduled", "routines_off"], ["ships", "code_review_off"]]) {
+      const answer = await w.post(base + "/" + route, { serverSession: w.server.serverSession });
+      expect(answer.ok).toBe(false);
+      expect(await answer.json()).toMatchObject({ code });
+      expect(called).not.toContain(route!);
+    }
+  } finally {
+    door.stop(true);
+  }
 });

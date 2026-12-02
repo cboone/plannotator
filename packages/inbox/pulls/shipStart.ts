@@ -11,6 +11,7 @@
  */
 import { useMemo } from 'react';
 import { shipForge, shipMessage } from '@plannotator/core/inbox-pull-handoff';
+import { INBOX_FORK_CODE_REVIEW } from '@plannotator/core/inbox-types';
 import { pullHandoffThreadName } from '@plannotator/core/inbox-pull-handoff';
 import { inboxPullIsOpen, inboxPullRepoKey, type InboxComposeLaunch, type InboxComposeProject, type InboxPull, type InboxPullStack, type InboxReviewRow } from '@plannotator/core/inbox-types';
 import { InboxApiError, InboxHeldError, inboxApi } from '../api';
@@ -142,6 +143,7 @@ const shipStarts = new Map<string, { key: string; body: string; name: string; at
  * the agent's computer. Answers the thread it ships in. `machineName`: the agent's computer's name, for its errors.
  */
 export async function shipPull(target: ShipTarget, option: ShipOption, machineName: string | null = null): Promise<string> {
+  if (!INBOX_FORK_CODE_REVIEW) throw new Error('Ship is disabled in this build.');
   const to = option.to as ShipTo;
   const there = option.machine;
   if (target.threadId && there === target.machine) {

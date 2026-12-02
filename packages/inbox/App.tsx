@@ -47,7 +47,7 @@ import { configStore } from '@plannotator/ui/config';
 import { selectionToolbarShowing } from './selectionToolbar';
 import { storage } from '@plannotator/ui/utils/storage';
 import { setSidebarSectionOpen } from './sidebarSections';
-import { INBOX_FORK_BOARD, INBOX_FORK_ROUTINES, inboxPullIsOpen, inboxPullStacks, type InboxDecision, type InboxHealth, type InboxListRow, type InboxListSection, type InboxQuestion, type InboxAgentRow, type InboxAgentsModel, type InboxPull, type InboxPullStack, type InboxTourChange, type InboxComposeLaunch, type InboxReaction, type InboxRestartAgents } from '@plannotator/core/inbox-types';
+import { INBOX_FORK_BOARD, INBOX_FORK_CODE_REVIEW, INBOX_FORK_ROUTINES, inboxPullIsOpen, inboxPullStacks, type InboxDecision, type InboxHealth, type InboxListRow, type InboxListSection, type InboxQuestion, type InboxAgentRow, type InboxAgentsModel, type InboxPull, type InboxPullStack, type InboxTourChange, type InboxComposeLaunch, type InboxReaction, type InboxRestartAgents } from '@plannotator/core/inbox-types';
 import { DecisionMode } from './decisions/DecisionMode';
 import { DecisionPill } from './decisions/entry';
 import {
@@ -1244,7 +1244,7 @@ function Inbox() {
    */
   const boardEnabled = INBOX_FORK_BOARD ? (settings ? (settings.board ? settings.board.on : true) : null) : false;
   boardOnRef.current = boardEnabled === true;
-  const codeReviewOn = settings?.code_review?.on === true;
+  const codeReviewOn = INBOX_FORK_CODE_REVIEW && settings?.code_review?.on === true;
   // Chapter diagrams (Settings → Capabilities, under Code review; on unless turned off): off, the review skills a Send
   // pastes carry no diagram line, and a guide that still has a chapter diagram draws it folded.
   const chapterDiagramsOn = settings?.chapter_diagrams?.on !== false;
@@ -4411,7 +4411,7 @@ function Inbox() {
     heldBack: revealHeldBack,
     toast: toast !== null,
   };
-  const codeReviewOffer = useCodeReviewOffer({ ...offerMoment, due: lineLatch?.next === 'code_review', clear: listIntroClear && updateDialog === null && !restarting, on: settings?.code_review?.on === true });
+  const codeReviewOffer = useCodeReviewOffer({ ...offerMoment, due: INBOX_FORK_CODE_REVIEW && lineLatch?.next === 'code_review', clear: listIntroClear && updateDialog === null && !restarting, on: codeReviewOn });
   const reviewWelcome = useReviewWelcome({ ...offerMoment, due: lineLatch?.next === 'review_welcome', clear: reviewWelcomeClear(route, { search: searchOpen, compose: compose !== null }) && updateDialog === null && !restarting, on: reviewOnly });
   const offerLinesFree = linesFree && ![codeReviewOffer.stage, reviewWelcome.stage].some((stage) => stage === 'open' || stage === 'claimed');
   // One of the line's dialogs is claimed or open now: the load arms nothing else meanwhile (`lineLatch`).

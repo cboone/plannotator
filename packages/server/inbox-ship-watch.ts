@@ -56,6 +56,8 @@ export const INBOX_SHIP_WATCH_MS = 2 * 60_000;
 
 export interface InboxShipWatchOptions {
   ships: InboxShipStore;
+  /** Whether to watch active Ships. Stop remains available. */
+  available?: boolean;
   /** One read of the ship's pull request; `{ failed }` (or null) when it could not be read (the next tick tries again). */
   read: (ship: InboxShip) => Promise<InboxShipReadResult | null>;
   /** Write a note to the ship's agent in its thread (store `tellShip`), addressed to `shipper`'s session. */
@@ -129,6 +131,7 @@ const newId = () => `shp_${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`;
 
 export function createInboxShipWatch(options: InboxShipWatchOptions) {
   const { ships } = options;
+  const available = options.available ?? true;
   const now = options.now ?? Date.now;
   const iso = () => new Date(now()).toISOString();
   let timer: ReturnType<typeof setInterval> | null = null;
@@ -142,7 +145,7 @@ export function createInboxShipWatch(options: InboxShipWatchOptions) {
   };
   /** The timer runs only while a ship is active. */
   const arm = () => {
-    const any = ships.all().some(shipActive);
+    const any = available && ships.all().some(shipActive);
     if (any && !timer) {
       timer = setInterval(() => void tick(), options.everyMs ?? INBOX_SHIP_WATCH_MS);
       (timer as { unref?: () => void }).unref?.();
@@ -205,6 +208,7 @@ export function createInboxShipWatch(options: InboxShipWatchOptions) {
 
   /** One ship, read now or right after the read going: what changed goes to the log, and to the agent in one note. */
   const look = (key: string): Promise<void> => {
+    if (!available) return Promise.resolve();
     const going = looks.get(key);
     if (going?.queued) return going.promise;
     const run = () => {
@@ -400,6 +404,7 @@ export function createInboxShipWatch(options: InboxShipWatchOptions) {
      * at once when its launch failed. One that binds now is read at once, so its waiting notes go out.
      */
     starting(): void {
+      if (!available) return;
       for (const ship of ships.all()) if (shipActive(ship) && !ship.bound && settleStart(ship.key)) void look(ship.key);
     },
 

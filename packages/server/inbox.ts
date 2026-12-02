@@ -485,6 +485,7 @@ import {
   INBOX_AUTO_SEND_AFTER_MS,
   INBOX_CARD_ACTION_ON,
   INBOX_FORK_BOARD,
+  INBOX_FORK_CODE_REVIEW,
   INBOX_FORK_ROUTINES,
   INBOX_NOTE_AGENT_IDS,
   type InboxAgentId,
@@ -2335,7 +2336,7 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
         ...(merged ? machines.pinnedIds().flatMap((id) => byId.get(id) ?? []) : []),
       ],
       /** The marks a linked machine may send to this Inbox for its own threads and agents (inbox-linked-marks). Additive. */
-      marks: INBOX_LINKED_MARKS,
+      marks: INBOX_LINKED_MARKS.filter((mark) => (INBOX_FORK_BOARD || mark !== "cards") && (INBOX_FORK_ROUTINES || mark !== "routines")),
       /**
        * The live tags, oldest first (approval "inbox-thread-tags"): the sidebar's Tags and the Add tag list. Additive.
        * Merged: one per name across the machines, each with `machines`, its id on every machine that holds it.
@@ -2713,7 +2714,7 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
   // so the window reads the notes it wrote. Every writer of the notes is in this one queue (inbox-review-only-notes.ts):
   // the automatic add, code review only's pass (out while on, back with the full Inbox), and the person's own switch.
   // Code review only is read here from config.json, not through `reviewOnly`, which the start makes later.
-  const reviewOnlyHere = () => options.reviewOnly ?? loadConfig().inboxReviewOnly === true;
+  const reviewOnlyHere = () => INBOX_FORK_CODE_REVIEW && (options.reviewOnly ?? loadConfig().inboxReviewOnly === true);
   // Claude Code's floor (inbox-claude-code-floor.ts): the sessions table and launch's env, set below once both exist.
   // Until then (the start's first automatic note pass) no session has polled yet, and the agent environment is asked.
   let claudeCodeFloorSources: ClaudeCodeFloorSources = { polled: () => false, versionEnvironment: () => agentEnvironment };
@@ -3794,7 +3795,7 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
    * shows nothing new. Read on every request.
    */
   // Code review only (inbox-review-only.ts) holds it on, whatever its own key says: the mode never hangs on a second switch.
-  const codeReviewOn = () => options.codeReview ?? (loadConfig().inboxCodeReview === true || reviewOnlyHere());
+  const codeReviewOn = () => INBOX_FORK_CODE_REVIEW && (options.codeReview ?? (loadConfig().inboxCodeReview === true || reviewOnlyHere()));
   const branchReviewsOn = () => codeReviewOn() && (options.branchReviews ?? loadConfig().inboxBranchReviews === true);
   /**
    * System (approval "system-inbox"): a drawing of each project, shown only while Code review is on. The one
@@ -3853,6 +3854,10 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
       throw new InboxError("validation_error", "code_review: { on: boolean }.", { field: "code_review" });
     }
     const on = (input as { on: boolean }).on;
+    if (!INBOX_FORK_CODE_REVIEW) {
+      if (on) throw new InboxError("code_review_off", "Code review is disabled in this build.");
+      return { on: false };
+    }
     if (validateOnly) return { on: codeReviewOn() };
     // Code review only holds it on: off changes nothing here (the Full Inbox switch is the one way out).
     if (!on && reviewOnlyHere()) return { on: codeReviewOn() };
@@ -3906,7 +3911,7 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
   };
   // Code review's one-time offer shown at all (`CODE_REVIEW_OFFER_SHOWN`, off since 0.29.6; a test may decide it), and
   // the line's queue with the offer as that says: every reveal rule below reads this queue.
-  const codeReviewOfferShown = options.codeReviewOffer ?? CODE_REVIEW_OFFER_SHOWN;
+  const codeReviewOfferShown = INBOX_FORK_CODE_REVIEW && (options.codeReviewOffer ?? CODE_REVIEW_OFFER_SHOWN);
   const revealTable = revealsWithCodeReviewOffer(codeReviewOfferShown);
   // Who Code review's offer is for, decided at the first release start that shows it, as the tab icon's is
   // (inbox-code-review-offer.ts): someone who used an earlier Inbox is marked due; a fresh install never sees it.
@@ -5817,7 +5822,7 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
       steps: { on: stepsOn, chosen: chosen((c) => c.inboxSteps), shared: () => options.steps === undefined, apply: (on) => saveSteps({ on }) },
       scheduled_threads: { on: scheduledCap.on, chosen: chosen((c) => c.inboxScheduledThreads), shared: () => INBOX_FORK_ROUTINES && options.scheduled === undefined && scheduledCap.wire().scheduled_threads !== undefined, apply: (on) => scheduledCap.answer({ scheduled_threads: { on } }) },
       // Code review only holds Code review on here: neither given nor taken then (inbox-review-only.ts), so a linked computer is never changed by it, nor ends it.
-      code_review: { on: codeReviewOn, chosen: chosen((c) => c.inboxCodeReview), shared: () => options.codeReview === undefined && reviewOnlyShares("code_review", reviewOnly.on()), apply: (on) => saveCodeReview({ on }) },
+      code_review: { on: codeReviewOn, chosen: chosen((c) => c.inboxCodeReview), shared: () => INBOX_FORK_CODE_REVIEW && options.codeReview === undefined && reviewOnlyShares("code_review", reviewOnly.on()), apply: (on) => saveCodeReview({ on }) },
       chapter_diagrams: { on: chapterDiagramsOn, chosen: chosen((c) => c.inboxChapterDiagrams), shared: () => options.chapterDiagrams === undefined, apply: (on) => saveChapterDiagrams({ on }) },
       bro: { on: broOn, chosen: chosen((c) => c.inboxBro), shared: () => true, apply: (on) => saveBro({ on }) },
       float_drafts: { on: floatDraftsOn, chosen: chosen((c) => c.inboxFloatDrafts), shared: () => true, apply: (on) => saveFloatDrafts({ on }) },
@@ -5883,6 +5888,7 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
   };
   const shipWatch = createInboxShipWatch({
     ships,
+    available: INBOX_FORK_CODE_REVIEW,
     read: createShipReader({ run: options.refRunner ?? refCliRunner, listed: shipListedPull }),
     shipper: (ship) => shipShipper(shipAgentDeps, ship),
     // A new session's ship binds only to its own launch's session or its instruction's delivery's, never a first caller.
@@ -5924,7 +5930,7 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
       if (read) linkReads.set(key, read);
       return pulls.find(key) ?? linkReads.get(key) ?? null;
     },
-    repoProjects: async () => Object.fromEntries((await pullProjects()).projectsByRepo),
+    repoProjects: async () => INBOX_FORK_CODE_REVIEW ? Object.fromEntries((await pullProjects()).projectsByRepo) : {},
     threadProject: (threadId) => pullLinkStore.threadProject(threadId),
     threadAgent: (threadId) => {
       const agent = threadAgent(pullLinkStore, threadId);
@@ -5934,7 +5940,9 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
       if (!isSameOriginOrNoOrigin(req.headers.get("origin"), req.headers.get("host") ?? "", req.headers.get("sec-fetch-site"))) {
         return json({ error: "Cross-origin requests are not accepted.", code: "cross_origin" }, 403);
       }
-      if (!codeReviewOn()) return json({ error: "Code review is off.", code: "code_review_off" }, 409);
+      if (!codeReviewOn() && (INBOX_FORK_CODE_REVIEW || (write && new URL(req.url).pathname === "/api/inbox/ships"))) {
+        return json({ error: "Code review is off.", code: "code_review_off" }, 409);
+      }
       if (write && !pullWriteFromWindow(req)) return json(INBOX_MACHINE_PULL_WINDOW_ONLY_BODY, 403);
       if (write && body && checkServerSession(body, serverSession) === "mismatch") return json(serverSessionMismatchBody(INBOX_SERVER_SESSION_MISMATCH_ERROR), 409);
       return null;

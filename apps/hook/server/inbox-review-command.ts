@@ -15,6 +15,7 @@
  * A first run then connects the agents it finds, as `--open` does on the run that turns the Inbox on.
  */
 import type { PlannotatorConfig } from "@plannotator/shared/config";
+import { INBOX_FORK_CODE_REVIEW } from "@plannotator/core/inbox-types";
 
 export interface InboxReviewEntry {
   url: string;
@@ -114,6 +115,10 @@ async function showReviews(entry: InboxReviewEntry, deps: Pick<InboxReviewDeps, 
 export async function runInboxReviewCommand<E extends InboxReviewEntry>(deps: InboxReviewDeps<E>): Promise<number> {
   const out = deps.stdout ?? ((text: string) => void process.stdout.write(`${text}\n`));
   const err = deps.stderr ?? ((text: string) => void process.stderr.write(`${text}\n`));
+  if (!INBOX_FORK_CODE_REVIEW) {
+    err("code_review_off: Code review is disabled in this build.");
+    return 1;
+  }
   // A first run is one where the person never chose a mode either: someone who switched back to the full Inbox (and
   // later turned the Inbox off) is never put back into code review only by this command.
   const firstRun = deps.firstRun && deps.load().inboxReviewOnly === undefined;
