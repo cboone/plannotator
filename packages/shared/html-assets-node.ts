@@ -192,10 +192,10 @@ export function folderSessionAssetAllowed(root: string, docDir: string, assetPat
 export function htmlAssetPathRefused(
   root: string,
   assetPath: string,
-  refuse: (relativePath: string) => boolean,
+  refuse: (relativePath: string, absolutePath: string) => boolean,
 ): boolean {
-  if (refuse(assetPath)) return true;
   let real = resolvePath(root, assetPath);
+  if (refuse(assetPath, real)) return true;
   let realRoot = resolvePath(root);
   try {
     real = realpathSync(real);
@@ -203,7 +203,7 @@ export function htmlAssetPathRefused(
   } catch {
     // Not on disk: the read answers 404 (the inliner skips it).
   }
-  return refuse(relative(realRoot, real).split(sep).join("/"));
+  return refuse(relative(realRoot, real).split(sep).join("/"), real);
 }
 
 export function inlineHtmlLocalAssets(

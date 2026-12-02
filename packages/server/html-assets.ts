@@ -81,7 +81,7 @@ export interface HtmlAssetRegistryOptions {
    * the root, names something this host never serves: the Inbox refuses any
    * segment starting with `.` and the dotenv family.
    */
-  refuseAssetPath?: (relativePath: string) => boolean;
+  refuseAssetPath?: (relativePath: string, absolutePath: string) => boolean;
   /** The CSP of an embedded `.html` document. Default HTML_ASSET_DOCUMENT_CSP. */
   documentCsp?: string;
   /**

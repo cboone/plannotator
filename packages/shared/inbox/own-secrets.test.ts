@@ -43,7 +43,7 @@ describe("the Inbox's own keys", () => {
   test("are never attached by path, as named or through a link, by any agent; the data folder's other files are", async () => {
     const w = world();
     for (const key of w.keys) {
-      await expect(recordInboxAttachments(w.inbox, [key], { base: w.project, at: "2026-11-21T00:00:00.000Z" })).rejects.toThrow("the Inbox's own keys are never attached or read");
+      await expect(recordInboxAttachments(w.inbox, [key], { base: w.project, at: "2026-11-21T00:00:00.000Z" })).rejects.toThrow("never attached or read");
     }
     symlinkSync(w.keys[0]!, join(w.project, "notes.txt"));
     await expect(recordInboxAttachments(w.inbox, ["notes.txt"], { base: w.project, at: "2026-11-21T00:00:00.000Z" })).rejects.toThrow("the Inbox's own keys are never attached or read");

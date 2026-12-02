@@ -468,7 +468,9 @@ const changedType = (message: string): { ok: false; unavailable: InboxAttachment
  * the same check off the event loop; this synchronous form is its reference
  * (attachments.test.ts holds the two to the same answers).
  */
-export function checkCurrent(attachment: InboxAttachment): CurrentCheck {
+export function checkCurrent(attachment: InboxAttachment, dataDir?: string): CurrentCheck {
+  const refusal = inboxAttachmentProtectedPath(attachment, dataDir);
+  if (refusal) return changedType(refusal);
   let real: string;
   try {
     real = realpathSync(attachment.path);
@@ -508,7 +510,9 @@ function checkedStat(attachment: InboxAttachment, stat: Stats): CurrentCheck {
  * it on (the listing, the reads and opens, the new-tab page, the launch check) uses it, so a thread with hundreds
  * of files lists them without stopping the Inbox for each.
  */
-export async function checkCurrentAsync(attachment: InboxAttachment): Promise<CurrentCheck> {
+export async function checkCurrentAsync(attachment: InboxAttachment, dataDir?: string): Promise<CurrentCheck> {
+  const refusal = inboxAttachmentProtectedPath(attachment, dataDir);
+  if (refusal) return changedType(refusal);
   const settle = <T>(read: Promise<T>): Promise<{ ok: true; value: T } | { ok: false }> => read.then((value) => ({ ok: true as const, value }), () => ({ ok: false as const }));
   const [real, target, stat] = await Promise.all([
     settle(realpath(attachment.path)),
@@ -540,7 +544,7 @@ export async function checkCurrentAsync(attachment: InboxAttachment): Promise<Cu
  * or a plain text format, so a swapped-in file still opens by that extension.
  */
 export async function checkInboxAttachmentForLaunch(inboxDirPath: string, attachment: InboxAttachment): Promise<CurrentCheck> {
-  const check = await checkCurrentAsync(attachment);
+  const check = await checkCurrentAsync(attachment, dirname(inboxDirPath));
   if (!check.ok) return check;
   const kind = readInboxAttachmentKind(attachment.kind);
   if (kind !== "image" && kind !== "pdf" && kind !== "video" && kind !== "audio") return check;
@@ -702,8 +706,8 @@ function headMatchesKind(attachment: InboxAttachment, head: Uint8Array): string 
  * and the descriptor must be the very file the check saw (dev and ino), so a
  * swap in between, a FIFO or a device is refused without being read.
  */
-async function openCurrent(attachment: InboxAttachment): Promise<{ ok: true; handle: FileHandle; stat: Stats } | { ok: false; unavailable: InboxAttachmentUnavailable }> {
-  const check = await checkCurrentAsync(attachment);
+async function openCurrent(attachment: InboxAttachment, dataDir?: string): Promise<{ ok: true; handle: FileHandle; stat: Stats } | { ok: false; unavailable: InboxAttachmentUnavailable }> {
+  const check = await checkCurrentAsync(attachment, dataDir);
   if (!check.ok) return check;
   let handle: FileHandle;
   try {
@@ -737,6 +741,14 @@ const currentInfoCache = new Map<string, CurrentInfo>();
 const currentInfoReads = new Map<string, Promise<CurrentResult>>();
 const CURRENT_INFO_CACHE_MAX = 2048;
 
+export function inboxAttachmentProtectedPath(attachment: Pick<InboxAttachment, "path" | "named_path">, dataDir = getPlannotatorDataDir()): string | null {
+  const guarded = [dataDir, getPlannotatorDataDir()];
+  return inboxOwnSecretRefusal(attachment.path, guarded) ??
+    (attachment.named_path ? inboxOwnSecretRefusal(attachment.named_path, guarded) : null);
+}
+
+type CurrentOptions = { hash?: "always" | "small"; dataDir?: string };
+
 function statKey(stat: Stats): string {
   return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
 }
@@ -757,8 +769,8 @@ function primeCurrentInfo(attachment: InboxAttachment, stat: Stats, result: Curr
  * is judged by its stat (unchanged when size and mtime are the sent ones),
  * so a growing log is not re-read on every listing.
  */
-export async function inboxAttachmentCurrentInfo(attachment: InboxAttachment, options: { hash?: "always" | "small" } = {}): Promise<CurrentResult> {
-  const check = await checkCurrentAsync(attachment);
+export async function inboxAttachmentCurrentInfo(attachment: InboxAttachment, options: CurrentOptions = {}): Promise<CurrentResult> {
+  const check = await checkCurrentAsync(attachment, options.dataDir);
   if (!check.ok) return check;
   const key = cacheKey(attachment, check.stat);
   const cached = currentInfoCache.get(attachment.path);
@@ -772,7 +784,7 @@ export async function inboxAttachmentCurrentInfo(attachment: InboxAttachment, op
   const inFlight = currentInfoReads.get(`${attachment.path}\0${key}`);
   if (inFlight) return inFlight;
   const run = (async (): Promise<CurrentResult> => {
-    const opened = await openCurrent(attachment);
+    const opened = await openCurrent(attachment, options.dataDir);
     if (!opened.ok) return opened;
     try {
       const scan = await scanHandle(opened.handle);
@@ -824,6 +836,7 @@ export async function readInboxAttachmentText(inboxDirPath: string, attachment: 
 
 /** The sent version's bytes, or null when its blob is gone. */
 export function readInboxAttachmentSent(inboxDirPath: string, attachment: InboxAttachment): Buffer | null {
+  if (inboxAttachmentProtectedPath(attachment, dirname(inboxDirPath))) return null;
   try {
     return readFileSync(inboxBlobPath(inboxDirPath, attachment.sent_sha256));
   } catch {
@@ -874,6 +887,9 @@ export async function openInboxAttachmentVersion(
   options: { hash?: "always" | "none" } = {},
 ): Promise<InboxAttachmentOpen> {
   const fail = (code: InboxAttachmentUnavailable["code"], message: string): InboxAttachmentOpen => ({ ok: false, code, message });
+  const dataDir = dirname(inboxDirPath);
+  const refusal = inboxAttachmentProtectedPath(attachment, dataDir);
+  if (refusal) return fail("attachment_changed_type", refusal);
   if (version === "sent") {
     let handle: FileHandle;
     try {
@@ -891,11 +907,11 @@ export async function openInboxAttachmentVersion(
   }
   let sha256: string | null = null;
   if (options.hash === "always") {
-    const info = await inboxAttachmentCurrentInfo(attachment);
+    const info = await inboxAttachmentCurrentInfo(attachment, { dataDir });
     if (!info.ok) return fail(info.unavailable.code, info.unavailable.message);
     sha256 = info.sha256;
   }
-  const opened = await openCurrent(attachment);
+  const opened = await openCurrent(attachment, dataDir);
   if (!opened.ok) return fail(opened.unavailable.code, opened.unavailable.message);
   try {
     const head = await readHead(opened.handle);
@@ -912,7 +928,7 @@ export async function openInboxAttachmentVersion(
 }
 
 /** The record plus the file as it is now. `hash: "small"` when listing a thread (see inboxAttachmentCurrentInfo). */
-export async function inboxAttachmentState(attachment: InboxAttachment, messageId: string, options: { hash?: "always" | "small" } = {}): Promise<InboxAttachmentState> {
+export async function inboxAttachmentState(attachment: InboxAttachment, messageId: string, options: CurrentOptions = {}): Promise<InboxAttachmentState> {
   const current = await inboxAttachmentCurrentInfo(attachment, options);
   return {
     ...attachment,

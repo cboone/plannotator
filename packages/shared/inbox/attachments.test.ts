@@ -48,6 +48,24 @@ function blobs(w: ReturnType<typeof world>): string[] {
   return existsSync(inboxBlobsDir(w.inbox)) ? readdirSync(inboxBlobsDir(w.inbox)) : [];
 }
 
+test("legacy attachment records cannot read protected Inbox files or their sent copies", async () => {
+  const w = world();
+  const ordinary = join(w.project, "example.json");
+  writeFileSync(ordinary, "{}");
+  const [attachment] = await record(w, [ordinary]);
+  expect((await readInboxAttachmentText(w.inbox, attachment!, "sent")).ok).toBe(true);
+  for (const name of ["secrets.json", "runs.json"]) {
+    const protectedPath = join(w.inbox, name);
+    writeFileSync(protectedPath, "{}");
+    const legacy = { ...attachment!, path: protectedPath, name };
+    expect(checkCurrent(legacy, join(w.root, "data")).ok).toBe(false);
+    expect((await checkCurrentAsync(legacy, join(w.root, "data"))).ok).toBe(false);
+    for (const version of ["current", "sent"] as const) {
+      expect((await readInboxAttachmentText(w.inbox, legacy, version)).ok).toBe(false);
+    }
+  }
+});
+
 /** A PNG's signature and IHDR at the given size: enough for the sniffer and the dimension read. */
 function png(width: number, height: number): Uint8Array {
   const bytes = new Uint8Array(33);

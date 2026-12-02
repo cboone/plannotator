@@ -13,6 +13,7 @@
  *  - `inbox/inbox.json` (packages/shared/inbox/registry.ts: the running Inbox's port and token)
  *  - `inbox/tls/` (packages/server/inbox-lan.ts: the Wi-Fi door's key)
  *  - `inbox/secrets/` and `inbox/secrets.json` (legacy Inbox Run vault and index)
+ *  - `inbox/runs.json` (legacy Inbox Run journal)
  *  - `inbox/linear-key`, `inbox/voice-key` (inbox-linear-key.ts, inbox-voice.ts: saved API keys)
  *  - `inbox/antigravity/links/` (apps/hook/server/inbox-antigravity-command.ts: each running Antigravity CLI
  *    conversation's language server address and its CSRF token, which starts a turn in it)
@@ -33,6 +34,7 @@ export const INBOX_OWN_SECRET_PATHS: readonly string[] = [
   "inbox/tls",
   "inbox/secrets",
   "inbox/secrets.json",
+  "inbox/runs.json",
   "inbox/linear-key",
   "inbox/voice-key",
   "inbox/antigravity/links",
@@ -41,6 +43,7 @@ export const INBOX_OWN_SECRET_PATHS: readonly string[] = [
 ];
 
 const REFUSAL = "the Inbox's own keys are never attached or read (they would let anyone act as this Inbox or one of its devices).";
+const RUN_JOURNAL_REFUSAL = "the Inbox's legacy Run journal is never attached or read.";
 
 /** A path in each spelling it has: as given, and its realpath. */
 function spellings(folder: string): string[] {
@@ -64,11 +67,15 @@ export function inboxOwnSecretRefusal(path: string, dataDirs: readonly string[] 
   const fold = platform === "darwin" || platform === "win32" ? (text: string) => text.toLowerCase() : (text: string) => text;
   const named = fold(resolve(path).replace(/:[^\\/]*$/, "").replace(/[. ]+$/, ""));
   // Each guarded entry where it really is too: a data folder's `inbox` (or an entry in it) may be a link elsewhere.
-  const guarded = new Set(dataDirs.flatMap(spellings).flatMap((dir) => INBOX_OWN_SECRET_PATHS.flatMap((entry) => spellings(join(dir, ...entry.split("/"))))));
-  for (const entry of guarded) {
-    const rel = relative(fold(entry), named);
-    // Inside: no step up (a child named `..foo` is inside), and not on another drive.
-    if (rel === "" || (!isAbsolute(rel) && rel.split(sep)[0] !== "..")) return REFUSAL;
+  const dirs = [...new Set(dataDirs.flatMap(spellings))];
+  for (const entry of INBOX_OWN_SECRET_PATHS) {
+    for (const path of dirs.flatMap((dir) => spellings(join(dir, ...entry.split("/"))))) {
+      const rel = relative(fold(path), named);
+      // Inside: no step up (a child named `..foo` is inside), and not on another drive.
+      if (rel === "" || (!isAbsolute(rel) && rel.split(sep)[0] !== "..")) {
+        return entry === "inbox/runs.json" ? RUN_JOURNAL_REFUSAL : REFUSAL;
+      }
+    }
   }
   return null;
 }

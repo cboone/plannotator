@@ -40,6 +40,7 @@ import { isInboxCloudAuthor } from "@plannotator/core/inbox-cloud";
 import {
   checkCurrentAsync,
   inboxAttachmentState,
+  inboxAttachmentProtectedPath,
   inboxBlobPath,
   isPdfHead,
   openInboxAttachmentVersion,
@@ -55,6 +56,8 @@ import { sniffInboxVideo } from "@plannotator/shared/inbox/video";
 import { inboxAudioServedType } from "@plannotator/shared/inbox/audio";
 import { byteRangeResponse, decideByteRange, handleRangeStream } from "./inbox-byte-range";
 import { InboxError } from "@plannotator/shared/inbox/schema";
+import { getPlannotatorDataDir } from "@plannotator/shared/data-dir";
+import { inboxOwnSecretRefusal } from "@plannotator/shared/inbox/own-secrets";
 import { parseDiagramAnchor } from "@plannotator/core/diagram-anchor";
 import type { InboxStore } from "@plannotator/shared/inbox/store";
 import { createHtmlAssetRegistry } from "./html-assets";
@@ -139,9 +142,10 @@ async function inboxPagePictureResponse(path: string, req: Request): Promise<Res
  * and secret names, nested documents with no network, and pictures from
  * anywhere on this computer (`pictures`).
  */
-export function createInboxHtmlAssets() {
+export function createInboxHtmlAssets(dataDir = getPlannotatorDataDir()) {
+  const guarded = [dataDir, getPlannotatorDataDir()];
   return createHtmlAssetRegistry({
-    refuseAssetPath: inboxRefusesAssetPath,
+    refuseAssetPath: (relative, absolute) => inboxRefusesAssetPath(relative) || !!inboxOwnSecretRefusal(absolute, guarded),
     documentCsp: INBOX_HTML_DOCUMENT_CSP,
     pictures: {
       allows: (path) => INBOX_PAGE_PICTURE_RE.test(path) && !inboxRefusesAssetPath(path),
@@ -158,7 +162,7 @@ export function createInboxHtmlAssets() {
  * (as requested or by where it leads),
  * leads outside that folder, is not a regular file, or is over 2 MB.
  */
-export async function readInboxLinkedPage(attachedPath: string, relativePath: string | null, kind: "html" | "markdown" = "html"): Promise<{ path: string; text: string }> {
+export async function readInboxLinkedPage(attachedPath: string, relativePath: string | null, kind: "html" | "markdown" = "html", dataDir = getPlannotatorDataDir()): Promise<{ path: string; text: string }> {
   const rel = (relativePath ?? "").replace(/\\/g, "/");
   if (!rel || rel.length > 2048 || /[\u0000-\u001f\u007f]/.test(rel) || rel.startsWith("/") || /^[a-z]:/i.test(rel)) {
     throw new InboxError("validation_error", "path: a path relative to the attached page's folder.", { field: "path" });
@@ -175,7 +179,8 @@ export async function readInboxLinkedPage(attachedPath: string, relativePath: st
   const root = dirname(attachedPath);
   const target = resolvePath(root, clean);
   if (!isWithinDirectory(target, root)) throw new InboxError("linked_page_outside", "Only pages in the attached page's own folder open here.");
-  if (htmlAssetPathRefused(root, clean, inboxRefusesAssetPath)) {
+  const guarded = [dataDir, getPlannotatorDataDir()];
+  if (htmlAssetPathRefused(root, clean, (relative, absolute) => inboxRefusesAssetPath(relative) || !!inboxOwnSecretRefusal(absolute, guarded))) {
     throw new InboxError("linked_page_refused", "Plannotator does not open hidden files or .env files.");
   }
   let real: string;
@@ -187,7 +192,7 @@ export async function readInboxLinkedPage(attachedPath: string, relativePath: st
   // Judged again on the resolved path (a symlink inside the folder that leads out). This alone does not
   // cover a folder swapped for a link after realpath: the dev/ino check below the open does.
   if (!isWithinDirectory(real, root)) throw new InboxError("linked_page_outside", "Only pages in the attached page's own folder open here.");
-  if (inboxRefusesAssetPath(relativeTo(root, real).split(sep).join("/"))) {
+  if (inboxRefusesAssetPath(relativeTo(root, real).split(sep).join("/")) || inboxOwnSecretRefusal(real, guarded)) {
     throw new InboxError("linked_page_refused", "Plannotator does not open hidden files or .env files.");
   }
   // And by what it is: `notes.md` linked to `data.json` is not a Markdown document.
@@ -307,7 +312,8 @@ function annotationFromBody(body: Record<string, unknown>): unknown {
 
 export function createInboxAttachmentRoutes(context: InboxAttachmentRoutesContext) {
   const { store, serverSession } = context;
-  const htmlAssets = createInboxHtmlAssets();
+  const dataDir = dirname(store.dir);
+  const htmlAssets = createInboxHtmlAssets(dataDir);
 
   const guardedBody = async (req: Request): Promise<Record<string, unknown> | Response> => {
     const body = await context.readBody(req);
@@ -317,7 +323,7 @@ export function createInboxAttachmentRoutes(context: InboxAttachmentRoutesContex
 
   const attachmentOf = (id: string) => {
     const hit = store.attachment(id);
-    if (!hit) throw new InboxError("attachment_not_found", `No attachment ${id}.`);
+    if (!hit || inboxAttachmentProtectedPath(hit.attachment, dataDir)) throw new InboxError("attachment_not_found", `No attachment ${id}.`);
     return hit;
   };
 
@@ -338,9 +344,9 @@ export function createInboxAttachmentRoutes(context: InboxAttachmentRoutesContex
       return json({
         serverSession,
         // A changed large file is judged by its stat here and hashed when it is opened.
-        attachments: await Promise.all(store.threadAttachments(threadId).map(({ attachment, message }) => inboxAttachmentState(attachment, message.id, { hash: "small" }))),
+        attachments: await Promise.all(store.threadAttachments(threadId).map(({ attachment, message }) => inboxAttachmentState(attachment, message.id, { hash: "small", dataDir }))),
         // The images the messages show, captured as files (additive: a reader that does not know it draws nothing extra).
-        inline_images: await Promise.all(store.threadInlineImages(threadId).map(({ attachment, message }) => inboxAttachmentState(attachment, message.id, { hash: "small" }))),
+        inline_images: await Promise.all(store.threadInlineImages(threadId).map(({ attachment, message }) => inboxAttachmentState(attachment, message.id, { hash: "small", dataDir }))),
         annotations: store.pendingAnnotations(threadId),
         // The comments a Send already carried, for the file view's earlier comments (additive: a reader that does not know it draws nothing extra).
         earlier_annotations: store.earlierAnnotations(threadId),
@@ -380,7 +386,7 @@ export function createInboxAttachmentRoutes(context: InboxAttachmentRoutesContex
       const text = (await readVersion(store, attachment, version)).toString("utf8");
       return json({
         serverSession,
-        attachment: await inboxAttachmentState(attachment, message.id),
+        attachment: await inboxAttachmentState(attachment, message.id, { dataDir }),
         version: version === "sent" ? attachment.sent_sha256 : INBOX_ANNOTATION_CURRENT,
         text,
         // The page as annotate serves it: a <base href> at its own folder's asset route.
@@ -401,7 +407,7 @@ export function createInboxAttachmentRoutes(context: InboxAttachmentRoutesContex
       }
       const version = versionOf(url);
       if (version === "current") {
-        const check = await checkCurrentAsync(attachment);
+        const check = await checkCurrentAsync(attachment, dataDir);
         if (!check.ok) throw new InboxError(check.unavailable.code, check.unavailable.message);
         // The file at its own folder's asset URL: relative assets, #anchors and frames
         // resolve natively, with the document CSP. A name the asset route refuses
@@ -435,7 +441,7 @@ export function createInboxAttachmentRoutes(context: InboxAttachmentRoutesContex
       if (kind !== "html" && kind !== "markdown") {
         throw new InboxError("attachment_not_html", `${attachment.name} is not an HTML or Markdown document.`);
       }
-      const page = await readInboxLinkedPage(attachment.path, url.searchParams.get("path"), kind);
+      const page = await readInboxLinkedPage(attachment.path, url.searchParams.get("path"), kind, dataDir);
       if (kind === "markdown") return json({ serverSession, path: page.path, name: basename(page.path), html: null, text: page.text, url: null });
       return json({
         serverSession,
@@ -512,7 +518,7 @@ export function createInboxAttachmentRoutes(context: InboxAttachmentRoutesContex
       if (route === "image" && kind !== "image") throw new InboxError("attachment_not_image", `${attachment.name} is not an image; download it instead.`);
       // An image a message shows: refused by its size before the image route hashes it whole.
       if ("ref" in attachment && versionOf(url) === "current") {
-        const check = await checkCurrentAsync(attachment);
+        const check = await checkCurrentAsync(attachment, dataDir);
         if (check.ok && check.stat.size > MAX_REVIEW_IMAGE_PREVIEW_BYTES) {
           return json({ error: `${attachment.name} is larger than 10 MB; open the version it sent.`, code: "image_too_large" }, 413);
         }
