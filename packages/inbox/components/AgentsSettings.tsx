@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useId, useState, type ReactNode } from 'react';
 import {
   INBOX_AGENT_LABELS,
+  INBOX_FORK_LAUNCH,
   inboxToolCostText,
   type InboxAgentId,
   type InboxAgentRow,
@@ -684,7 +685,7 @@ export function AgentsSettings({
   useEffect(() => setLaunchState((was) => (launch ? { ...launch, rex_here: was?.rex_here, rex_shared: was?.rex_shared, t3_here: was?.t3_here, t3_open: was?.t3_open, orca_here: was?.orca_here, orca_open: was?.orca_open, orca_old: was?.orca_old } : null)), [launch?.enabled, launch?.full_permissions, launch?.follows, launch?.needs_consent, launch?.bypass_off, launch?.own_mode, launch?.scratch_dir, launch?.settings_file]);
   // Shown: the switches as they stand now (full permissions never set: it follows the login shell, read again here).
   useEffect(() => {
-    if (!launch) return;
+    if (!INBOX_FORK_LAUNCH || !launch) return;
     let live = true;
     inboxApi
       .launchSettingsRead()
@@ -809,7 +810,7 @@ export function AgentsSettings({
       />
     ) : null;
   // Windows (`unsupported`): no switch; launch there is config.json only.
-  const enabledRow = launchState && !launchState.unsupported ? (
+  const enabledRow = INBOX_FORK_LAUNCH && launchState && !launchState.unsupported ? (
     <div className="ib-agent ib-aglaunch" data-launch-enabled-group="">
       <Row
         k="Start agents from New message"

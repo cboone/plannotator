@@ -92,7 +92,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { InboxPlace } from "@plannotator/shared/inbox/connection";
 import type { InboxRex, InboxRexStatus } from "./inbox-rex";
 import { inboxListingSessionAgents, inboxProcessListing, inboxRexResumeHeld, type InboxRexHeld } from "./inbox-rex-resume";
-import { inboxHostName, inboxId, inboxLaunchInRex, inboxLaunchInOrca, inboxLaunchInT3, inboxLaunchRexUnstoppable, inboxSavedResume, type InboxComposeLaunch, type InboxLaunchInner, type InboxLaunchAgent, type InboxLaunchFrom, type InboxLaunchRecord, type InboxLaunchTrust, type InboxLaunchUntrusted, type InboxListRow, type InboxMessage, type InboxProject, type InboxRun } from "@plannotator/core/inbox-types";
+import { INBOX_FORK_LAUNCH, inboxHostName, inboxId, inboxLaunchInRex, inboxLaunchInOrca, inboxLaunchInT3, inboxLaunchRexUnstoppable, inboxSavedResume, type InboxComposeLaunch, type InboxLaunchInner, type InboxLaunchAgent, type InboxLaunchFrom, type InboxLaunchRecord, type InboxLaunchTrust, type InboxLaunchUntrusted, type InboxListRow, type InboxMessage, type InboxProject, type InboxRun } from "@plannotator/core/inbox-types";
 import { inboxLaunchedSession, inboxRunOf, INBOX_REX_MAY_RUN, INBOX_REX_NOT_HERE_AGAIN, INBOX_REX_REFUSED_AGAIN, INBOX_REX_SERVER_AWAY_AGAIN, INBOX_REX_SHARED_AGAIN, INBOX_REX_STILL_RUNS, INBOX_RUN_IN_REX_COULDNT, INBOX_RUN_IN_REX_ELSEWHERE, INBOX_RUN_IN_REX_NO_ANSWER, INBOX_RUN_IN_REX_NO_TAB, INBOX_RUN_IN_REX_OPEN, INBOX_RUN_IN_REX_STOP, INBOX_RUN_IN_T3_AGAIN, INBOX_RUN_IN_T3_OPEN, INBOX_RUN_IN_T3_STOP, INBOX_RUN_START_GRACE_MS, type InboxRunHostState } from "@plannotator/core/inbox-run-line";
 import { INBOX_T3_DRIVERS } from "@plannotator/core/inbox-launch-choice";
 import { checkServerSession, INBOX_SERVER_SESSION_MISMATCH_ERROR, serverSessionMismatchBody } from "@plannotator/core/server-session";
@@ -356,7 +356,8 @@ export function createInboxLaunch(options: {
     if (configCache?.key !== key) configCache = { key, value: resolveInboxLaunch(loadConfig(), options.platform) };
     return configCache.value;
   };
-  const enabled = () => config().enabled;
+  const enabled = () => INBOX_FORK_LAUNCH && config().enabled;
+  const launchOff = () => json({ error: "Starting agents is disabled in this build.", code: "launch_off" }, 404);
 
   /**
    * Folders outside home (approval "inbox-launch-any-folder"): any folder but a system or hidden one, so a folder on
@@ -925,7 +926,7 @@ export function createInboxLaunch(options: {
     if (cut && host === t3) settleWritten(root, memo);
     // In Orca, a cut start that reached `agent launch` is asked again under its own id (once per Inbox): Orca gives back
     // the chat it made then, or starts it now if it never got the call. Never a second chat.
-    if (cut && host === orca && !memo.orcaReplayed && orca.replayable(launch.id)) {
+    if (INBOX_FORK_LAUNCH && cut && host === orca && !memo.orcaReplayed && orca.replayable(launch.id)) {
       memo.orcaReplayed = true;
       startLog(launch.id, "The Inbox closed during this start: Orca is asked again under the same launch id");
       queueMicrotask(() => {
@@ -1060,12 +1061,13 @@ export function createInboxLaunch(options: {
    * view fresh where a line could change. An agent with no host is skipped.
    */
   const sweep = (watched: boolean) => {
-    // The switch off governs new starts only: an agent already started keeps its line, its questions and its respawn.
     const all = roots().filter((root) => !root.launch!.deleted_at && hostOf(root.launch!));
     if (all.length === 0) return;
-    inOnePass(() => {
-      for (const root of all) maybeRespawn(root);
-    });
+    if (INBOX_FORK_LAUNCH) {
+      inOnePass(() => {
+        for (const root of all) maybeRespawn(root);
+      });
+    }
     for (const root of all) watchTurnError(root);
     for (const host of hostList) stateOf(host).permissions.sweep();
     if (!watched) return;
@@ -1224,6 +1226,7 @@ export function createInboxLaunch(options: {
 
   /** Start (or start again after a failed start) the agent for a launched root: in Rex when it asked for Rex and Rex is here, else in the background. */
   const run = async (root: InboxMessage, host: LaunchHost, again: boolean): Promise<void> => {
+    if (!INBOX_FORK_LAUNCH) return;
     const launch = root.launch!;
     const memo = memoOf(launch);
     memo.startedAt = now();
@@ -1662,6 +1665,7 @@ ${result.text}`);
   /** The Inbox stopped (`stop`): a Rex check that answers after it starts nothing. */
   let closed = false;
   const maybeRespawn = (root: InboxMessage) => {
+    if (!INBOX_FORK_LAUNCH) return;
     // Queued (a microtask, a Rex check): a saved reply's Resume a move or a take-back dropped meanwhile has no launch.
     const launch = root.launch;
     if (!launch) return;
@@ -1760,7 +1764,7 @@ ${result.text}`);
     respawn(root, host, newest.id);
   };
   const unsubscribe = store.subscribe((line) => {
-    if (line.kind !== "message") return;
+    if (!INBOX_FORK_LAUNCH || line.kind !== "message") return;
     const message = line.record;
     if (message.author.kind !== "person" || message.id === message.thread_id || message.delivery) return;
     const run = store.scheduledRunOf(message.thread_id);
@@ -2068,6 +2072,7 @@ ${result.text}`);
         // Settings → Agents' "Start agents from New message": written either way (an explicit true outlives a change
         // of default), and read live, so New message offers or drops its New session rows without a restart.
         if (typeof body.enabled !== "boolean") throw new InboxError("validation_error", "enabled: a boolean.", { field: "enabled" });
+        if (!INBOX_FORK_LAUNCH) return body.enabled ? launchOff() : json({ launch: settingsState() });
         // Only this key: saveConfig merges `inboxLaunch` key by key under its lock, so a change made at once elsewhere stays.
         saveConfig({ inboxLaunch: { enabled: body.enabled } });
         if (config().enabled !== body.enabled) throw new InboxError("config_not_saved", "config.json could not be saved; nothing changed.");
@@ -2120,6 +2125,7 @@ ${result.text}`);
       if (config().fullPermissions !== body.full_permissions) throw new InboxError("config_not_saved", "config.json could not be saved; nothing changed.");
       return json({ launch: settingsState() });
     }
+    if (!INBOX_FORK_LAUNCH && (match[2] === "open" || match[2] === "retry" || match[2] === "trust")) return launchOff();
     const { root, host } = launchById(match[1]!);
     const launch = root.launch!;
     const state = stateOf(host);
@@ -2494,6 +2500,7 @@ ${result.text}`);
       target: InboxLaunchTarget,
       input: { name: string | null; body: string; resolveProject: (path: string) => Promise<InboxProject>; from?: InboxLaunchFrom | null; background?: boolean; keepLastChoice?: boolean; inOrca?: boolean },
     ): Promise<{ project: InboxProject; to: { host: string; session: string }; launch: InboxLaunchRecord; trust: LaunchTrustOffer | null }> {
+      if (!INBOX_FORK_LAUNCH) throw new InboxError("launch_off", "Starting agents is disabled in this build.");
       const host = Object.hasOwn(hosts, target.agent) ? hosts[target.agent]! : null;
       // A reply that starts a new session in place of an Orca chat's: in Orca, whatever "Start new agents in" says.
       const inOrca = input.inOrca === true && !!host && Object.hasOwn(INBOX_ORCA_AGENTS, host.agent) && input.background !== true && !("resume" in target && target.resume);
@@ -2721,6 +2728,7 @@ ${result.text}`);
 
     /** The thread is written: start the agent in the background. */
     begin(root: InboxMessage): void {
+      if (!INBOX_FORK_LAUNCH) return;
       const host = hostOf(root.launch!);
       if (!host) return;
       if (root.launch!.clone?.state === "cloning") void cloneThenRun(root, host);
@@ -2987,6 +2995,7 @@ ${result.text}`);
      * neither gone nor without a host here. It has not ended, whatever its liveness says (the window's `launchResumes`).
      */
     resumes(threadId: string, session: string | null | undefined): boolean {
+      if (!INBOX_FORK_LAUNCH) return false;
       const root = launchedRootOf(threadId, session);
       if (!root || !hostOf(root.launch!)) return false;
       const state = runOfRoot(root)?.state;

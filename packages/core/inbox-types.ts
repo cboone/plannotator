@@ -4956,3 +4956,4 @@ export * from "./inbox-capability-switches";
 export const INBOX_FORK_BOARD = false;
 export const INBOX_FORK_CODE_REVIEW = false;
 export const INBOX_FORK_ROUTINES = false;
+export const INBOX_FORK_LAUNCH = false;

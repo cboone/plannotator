@@ -56,6 +56,12 @@ import { inboxTidyWords, type InboxSentFromPlace } from "@plannotator/core/inbox
 import type { OutboxFile } from "./inbox-outbox-files";
 
 export const INBOX_OUTBOX_DIR = "outbox";
+
+/** Forwarded actions that can start a session, including writes queued before launch was disabled. */
+export function startsInboxLaunch(route: string, body: Record<string, unknown>): boolean {
+  if (/^(launch\/[^/]+\/(retry|trust)|messages\/[^/]+\/resume)$/.test(route)) return true;
+  return /^messages(\/[^/]+\/reply)?$/.test(route) && !!body.to && typeof body.to === "object" && "launch" in body.to;
+}
 /** The header a linked machine's Inbox sends with a write the person made in its window (`OutboxEntry.window`). */
 export const MACHINE_WINDOW_HEADER = "X-Plannotator-Window";
 /** A write the owner answered 5xx this many times in a row is parked (not retried again). */

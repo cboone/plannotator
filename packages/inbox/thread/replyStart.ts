@@ -6,7 +6,7 @@
  * machine's last choice. Picked, the reply goes with `to: { launch }` and starts that session (inbox-reply-launch.ts);
  * never by default. Pure, for the tests.
  */
-import type { InboxComposeLaunch, InboxThread } from '@plannotator/core/inbox-types';
+import { INBOX_FORK_LAUNCH, type InboxComposeLaunch, type InboxThread } from '@plannotator/core/inbox-types';
 import type { AskingSession } from '../components/ReplyRoute';
 import type { RecipientRow } from '../replyRecipients';
 
@@ -37,7 +37,7 @@ function placeOf(block: InboxComposeLaunch, thread: InboxThread, asking: AskingS
  * row says it starts when it's back.
  */
 export function replyStartOf(block: InboxComposeLaunch | null | undefined, thread: InboxThread, asking: AskingSession | null, asleep = false): ReplyStart | null {
-  if (!block || !asking) return null;
+  if (!INBOX_FORK_LAUNCH || !block || !asking) return null;
   const agent = block.agents.find((a) => a.agent === asking.host) ?? block.agents[0];
   if (!agent) return null;
   const project = placeOf(block, thread, asking);
@@ -56,7 +56,7 @@ export function replyStartOf(block: InboxComposeLaunch | null | undefined, threa
  */
 export function savedResumeThere(block: InboxComposeLaunch | null | undefined, thread: InboxThread, asking: AskingSession | null): boolean {
   const author = asking?.message.author;
-  if (!block || !asking || author?.kind !== 'agent' || !author.session) return false;
+  if (!INBOX_FORK_LAUNCH || !block || !asking || author?.kind !== 'agent' || !author.session) return false;
   return block.agents.some((a) => a.agent === asking.host && a.adopts) && placeOf(block, thread, asking) !== null;
 }
 

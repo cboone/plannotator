@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { inboxRunInRex, inboxRunInT3, type InboxRun } from '@plannotator/core/inbox-types';
+import { INBOX_FORK_LAUNCH, inboxRunInRex, inboxRunInT3, type InboxRun } from '@plannotator/core/inbox-types';
 import { INBOX_ORCA_IN_TERMINAL, INBOX_ORCA_STARTED, INBOX_ORCA_TOO_OLD, inboxOrcaFallbackWords, inboxOrcaInTerminalWords, inboxOrcaNotPassedWords, inboxOrcaStartingWords } from '@plannotator/core/inbox-launch-choice';
 import { INBOX_REX_SERVER_AWAY, INBOX_REX_SHARED, INBOX_RUN_REX_NOT_CONNECTED, INBOX_RUN_T3_NOT_CONNECTED, INBOX_T3_NOT_HERE, INBOX_TURN_FAILED_WORDS, inboxT3RefusedWords } from '@plannotator/core/inbox-run-line';
 import { copyTextToClipboard } from '@plannotator/ui/utils/clipboard';
@@ -154,7 +154,7 @@ export function RunLine({
   let icon: 'spin' | 'warn' | 'stop' = 'spin';
   let text: React.ReactNode;
   let actions: React.ReactNode = null;
-  const retry = (words: string) => (
+  const retry = (words: string) => INBOX_FORK_LAUNCH && (
     <button type="button" className="ib-btn ib-sm" disabled={locked} onClick={() => void act('retry')} data-run-retry="">
       {words}
     </button>
@@ -284,12 +284,8 @@ export function RunLine({
     case 'clone_cancelled':
       // E7.
       icon = 'stop';
-      text = `You cancelled the clone. Nothing was kept on ${where}. Your reply starts it again.`;
-      actions = (
-        <button type="button" className="ib-run-btn" disabled={locked} onClick={() => void act('retry')} data-run-retry="">
-          Clone again
-        </button>
-      );
+      text = `You cancelled the clone. Nothing was kept on ${where}.` + (INBOX_FORK_LAUNCH ? ' Your reply starts it again.' : '');
+      actions = retry('Clone again');
       break;
     case 'working':
       text = (
@@ -340,6 +336,10 @@ export function RunLine({
       break;
     case 'stopped':
       icon = 'stop';
+      if (!INBOX_FORK_LAUNCH) {
+        text = run.stopped_by_person && run.since ? `You stopped ${name} at ${whenTime(run.since)}.` : `${name} stopped.`;
+        break;
+      }
       // `cause`: the host's words for a stop that was not the person's (`LaunchHost.stoppedNote`). Anyone's reply starts it again.
       // In Rex, a reply waiting while its old process may still run: never "Your reply starts it again" meanwhile.
       text =
@@ -370,7 +370,7 @@ export function RunLine({
         break;
       }
       // E10: a cloned repo that brings hooks, MCP servers or settings starts once the person trusts it (decision 4a).
-      if (clone?.brings && clone.brings.length > 0 && run.untrusted && run.trust) {
+      if (INBOX_FORK_LAUNCH && clone?.brings && clone.brings.length > 0 && run.untrusted && run.trust) {
         text = (
           <>
             <b>
@@ -422,7 +422,7 @@ export function RunLine({
               {run.trust.warning}
             </span>
           ) : null}
-          {run.untrusted && !run.trust ? (
+          {INBOX_FORK_LAUNCH && run.untrusted && !run.trust ? (
             <span className="ib-run-sub" data-run-trust-howto="">
               {run.trust_covers_home ? (
                 "This folder can't be trusted because trust would cover your home folder. Start in a project folder with its own git repo."
@@ -437,14 +437,14 @@ export function RunLine({
       );
       actions = (
         <>
-          {run.trust && (
+          {INBOX_FORK_LAUNCH && run.trust && (
             <button type="button" className="ib-btn ib-sm" disabled={locked} onClick={() => void act('trust')} data-run-trust="">
               Trust folder
             </button>
           )}
           {canOpen && !inRex && !inT3 && openTerminal}
           {/* An agent T3 Code runs that never connected: the Inbox can start nothing again, so no Try again. */}
-          {!run.no_retry && (
+          {INBOX_FORK_LAUNCH && !run.no_retry && (
             <button type="button" className="ib-btn ib-sm" disabled={locked} onClick={() => void act('retry')} data-run-retry="">
               Try again
             </button>

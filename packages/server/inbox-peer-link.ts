@@ -21,11 +21,11 @@
  *   reached the machine (rule 15).
  */
 
-import { inboxTagColoursRead, isInboxId, isInboxInitiativeRecord, isInboxTagLook, type InboxAgentsGroup, type InboxCardWire, type InboxInitiative, type InboxListRow, type InboxTagColours } from "@plannotator/core/inbox-types";
+import { INBOX_FORK_LAUNCH, inboxTagColoursRead, isInboxId, isInboxInitiativeRecord, isInboxTagLook, type InboxAgentsGroup, type InboxCardWire, type InboxInitiative, type InboxListRow, type InboxTagColours } from "@plannotator/core/inbox-types";
 import { inboxPeerAgentsGroup } from "./inbox-agents-list";
 import { inboxPeerSessionNames } from "./inbox-session-names";
 import type { InboxLinkRecord } from "./inbox-links";
-import { MACHINE_WINDOW_HEADER, type InboxOutbox, type OutboxAnswer, type OutboxEntry } from "./inbox-outbox";
+import { MACHINE_WINDOW_HEADER, startsInboxLaunch, type InboxOutbox, type OutboxAnswer, type OutboxEntry } from "./inbox-outbox";
 import { sendWithFiles } from "./inbox-outbox-files";
 import { OUTBOX_FILE_IDLE_MS, OutboxFileLane, type OutboxFileUpload } from "./inbox-outbox-file-lane";
 import { INBOX_SENT_FROM_HEADER } from "@plannotator/core/inbox-types";
@@ -744,7 +744,9 @@ export class PeerLink {
 
   /** One outbox try: the entry's route and body under its own key (rule 1), a held answer's with its files' ids there. */
   private send = (entry: OutboxEntry): Promise<OutboxAnswer> =>
-    sendWithFiles(entry, { post: (body) => this.post(entry, body), forgot: () => this.options.outbox.filesForgotten(entry.key) });
+    !INBOX_FORK_LAUNCH && startsInboxLaunch(entry.route, entry.body)
+      ? Promise.resolve({ status: 404, body: { error: "Starting agents is disabled in this build.", code: "launch_off" } })
+      : sendWithFiles(entry, { post: (body) => this.post(entry, body), forgot: () => this.options.outbox.filesForgotten(entry.key) });
 
   /** A held answer's file to that machine's `uploads` route, its key in the query as that door takes a file (and as a window's upload there sends one). */
   // Streamed: `fetch` pulls the body as the socket takes it (inbox-outbox-file-wire.test.ts), so the lane's idle limit

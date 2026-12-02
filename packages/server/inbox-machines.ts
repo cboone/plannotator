@@ -25,7 +25,7 @@
  *    (`link-back`, `unlink`).
  */
 
-import { INBOX_FORK_BOARD, INBOX_FORK_CODE_REVIEW, INBOX_FORK_ROUTINES, INBOX_LINKED_MARKS, inboxPullUrlOfKey, inboxRowArchived, isInboxId, type InboxAgentsGroup, type InboxCardWire, type InboxInitiative, type InboxListRow, type InboxMachineAccountsRead, type InboxSentFrom, type InboxTagColours } from "@plannotator/core/inbox-types";
+import { INBOX_FORK_BOARD, INBOX_FORK_CODE_REVIEW, INBOX_FORK_LAUNCH, INBOX_FORK_ROUTINES, INBOX_LINKED_MARKS, inboxPullUrlOfKey, inboxRowArchived, isInboxId, type InboxAgentsGroup, type InboxCardWire, type InboxInitiative, type InboxListRow, type InboxMachineAccountsRead, type InboxSentFrom, type InboxTagColours } from "@plannotator/core/inbox-types";
 import { isShipInstruction } from "@plannotator/core/inbox-pull-handoff";
 import { checkServerSession, INBOX_SERVER_SESSION_MISMATCH_ERROR, serverSessionMismatchBody } from "@plannotator/core/server-session";
 import { InboxError, inboxDir } from "@plannotator/shared/inbox/schema";
@@ -44,7 +44,7 @@ import { createMachineLaunchReads, MACHINE_SESSIONS_ROUTE } from "./inbox-machin
 import { createMachineAgentRead, FAR_READ_REFUSALS } from "./inbox-machine-agent-read";
 import { inboxFarReaderName, inboxMachineRecordName } from "./inbox-sent-from-reader";
 import { createMachineAgentFind } from "./inbox-machine-agent-find";
-import { doorWrite, forwardsNow, InboxOutbox, MACHINE_WINDOW_HEADER, OUTBOX_MAX_BODY_BYTES, routeThread, writeOfThread, type OutboxEntry } from "./inbox-outbox";
+import { doorWrite, forwardsNow, InboxOutbox, MACHINE_WINDOW_HEADER, OUTBOX_MAX_BODY_BYTES, routeThread, startsInboxLaunch, writeOfThread, type OutboxEntry } from "./inbox-outbox";
 import type { OutboxFile } from "./inbox-outbox-files";
 import { foldCanvasSave } from "./inbox-canvas-fold";
 import { inboxForwardedPlace } from "./inbox-sent-from";
@@ -472,10 +472,8 @@ export function forwardedFileReadRefusal(route: string, req: Request): { status:
   const window = site === "same-origin" && (origin === null || originHost === (req.headers.get("host") ?? ""));
   return window ? null : { status: 403, body: INBOX_MACHINE_FILE_WINDOW_ONLY_BODY };
 }
-/** A launched agent's buttons on another machine (remote launch): Stop, Try again, Trust folder, Delete; the saved line's Resume. */
-const LAUNCH_ROUTE = /^(launch\/[^/]+\/(stop|retry|trust|delete)|messages\/[^/]+\/resume)$/;
-/** New message, and a reply sent to a new session in place of one that ended: both carry `to.launch`. */
-const LAUNCHES_WITH_TO = /^messages(\/[^/]+\/reply)?$/;
+/** Maintenance on a linked machine's launch remains available from a window. */
+const LAUNCH_MAINTENANCE = /^launch\/[^/]+\/(stop|delete)$/;
 /** A routine's write there (make, edit, turn, run, stop, delete, bring back, a change seen): that computer takes it only from a window. */
 const ROUTINE_WRITE = /^scheduled(\/sch_[^/]+(\/(on|off|run|stop|delete|restore|seen))?)?$/;
 
@@ -484,9 +482,7 @@ const ROUTINE_WRITE = /^scheduled(\/sch_[^/]+(\/(on|off|run|stop|delete|restore|
  * press in a window of this Inbox sends one; an agent's or a script's bare call through the forward never does.
  */
 export function startsAgentThere(route: string, body: Record<string, unknown>): boolean {
-  if (LAUNCH_ROUTE.test(route) || ROUTINE_WRITE.test(route)) return true;
-  const to = body.to;
-  return LAUNCHES_WITH_TO.test(route) && !!to && typeof to === "object" && "launch" in to;
+  return LAUNCH_MAINTENANCE.test(route) || ROUTINE_WRITE.test(route) || startsInboxLaunch(route, body);
 }
 /** A thread id the window names in `X-Plannotator-Thread`: kept on the outbox entry only, never sent on. */
 const THREAD_HINT = /^[A-Za-z0-9_-]{8,80}$/;
@@ -678,7 +674,7 @@ export function createInboxMachines(context: InboxMachinesContext) {
         snooze_old: peer?.list ? !peer.list.snoozes : false,
         marks: peer?.list?.marks ?? [],
         update: peer ? updateView(peer) : null,
-        launch: peer?.launch ?? null,
+        launch: INBOX_FORK_LAUNCH ? (peer?.launch ?? null) : false,
         message_deletions: peer?.messageDeletions ?? false,
         ...(context.gridOn?.() && peer?.list?.clock_ms ? { clock_ms: peer.list.clock_ms } : {}),
       } satisfies MachineView;
@@ -1119,6 +1115,7 @@ export function createInboxMachines(context: InboxMachinesContext) {
       const headers = pick(req.headers, PASS_REQUEST);
       // Another machine's folder names ("Another folder on <machine>…"): the owner's window only, and said so to it.
       if (FOLDERS_ROUTES.has(route)) {
+        if (!INBOX_FORK_LAUNCH) return json({ error: "Starting agents is disabled in this build.", code: "launch_off" }, 404);
         if (req.headers.get("sec-fetch-site") !== "same-origin") return json({ error: "Folders are listed in the Inbox window only.", code: "window_only" }, 403);
         headers[MACHINE_WINDOW_HEADER] = "1";
       }
@@ -1131,7 +1128,17 @@ export function createInboxMachines(context: InboxMachinesContext) {
       const page = MACHINE_PAGE_ROUTE.exec(route);
       try {
         const answer = await peer.request(page ? `attachments/${page[1]}/view` : route, search, { method: "GET", headers, signal: req.signal });
-        if (sessionsRead !== null && answer.ok) void launchReads.keep(machine, sessionsRead, answer.clone(), () => peers.has(machine));
+        if (sessionsRead !== null && answer.ok) {
+          if (!INBOX_FORK_LAUNCH && !head) {
+            const sessions = await answer.clone().json() as Record<string, unknown>;
+            if (Object.hasOwn(sessions, "launch")) {
+              delete sessions.launch;
+              void answer.body?.cancel().catch(() => {});
+              return passAnswer(Response.json(sessions, { status: answer.status }));
+            }
+          }
+          if (INBOX_FORK_LAUNCH) void launchReads.keep(machine, sessionsRead, answer.clone(), () => peers.has(machine));
+        }
         if (draftRoute && !draftRoute[2]) {
           drafts.noteRead(machine, draftRoute[1]!, answer.clone());
           // Words of the person's the draft there does not hold (a conflict a held save met): offered with it.
@@ -1190,6 +1197,9 @@ export function createInboxMachines(context: InboxMachinesContext) {
     }
     // Every other write is a JSON body, whatever its Content-Type says, and goes through the outbox, but draft text.
     const body = await context.readBody(req);
+    if (!INBOX_FORK_LAUNCH && startsInboxLaunch(safeDecode(route), body)) {
+      return json({ error: "Starting agents is disabled in this build.", code: "launch_off" }, 404);
+    }
     if (surface === "capabilities") {
       if (!INBOX_FORK_BOARD && (body.board as { on?: unknown } | null)?.on === true) {
         return json({ error: "The Board is disabled in this build.", code: "board_off" }, 409);

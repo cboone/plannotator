@@ -9,6 +9,7 @@ import { runInboxReviewCommand } from "../../apps/hook/server/inbox-review-comma
 import { startInboxServer, type InboxServer, type InboxServerOptions } from "./inbox";
 import { createInboxShipStore } from "./inbox-ship-store";
 import { createInboxShipWatch } from "./inbox-ship-watch";
+import { FAKE, fakeLaunchHost } from "../../tests/helpers/fake-launch-host";
 
 const worlds: { root: string; server?: InboxServer }[] = [];
 const previousDataDir = process.env.PLANNOTATOR_DATA_DIR;
@@ -153,6 +154,42 @@ test("the Reviews-only CLI refuses before inspecting, saving or starting an Inbo
   expect(errors).toEqual([expect.stringContaining("code_review_off")]);
 });
 
+test("all four settings read off even when saved on, and launch entry points refuse", async () => {
+  const fake = fakeLaunchHost({ adopts: true });
+  const w = await world({ inboxBoard: true, inboxCodeReview: true, inboxScheduledThreads: true, inboxLaunch: { enabled: true } }, {
+    launchHosts: () => [fake.host],
+  });
+  expect(await (await w.get("/api/inbox/settings")).json()).toMatchObject({
+    board: { on: false }, code_review: { on: false }, scheduled_threads: { on: false }, launch: { enabled: false },
+  });
+  expect(await (await w.get("/api/inbox/launch/settings")).json()).toMatchObject({ launch: { enabled: false } });
+  expect(await (await w.get("/api/inbox/sessions")).json()).not.toHaveProperty("launch");
+  expect(await (await w.get("/api/inbox/launch/folders")).json()).toMatchObject({ code: "launch_off" });
+  const project = w.server.store.ensureProject({ root: w.root, name: "project" });
+  const asked = w.server.store.sendMessage({
+    project_id: project.id, author: { kind: "agent", host: "opencode", session: "ses-ended", name: "OpenCode" },
+    body: "Which job?", idempotency_key: "asked", wakes: true,
+  }).message;
+  const saved = w.server.store.sendReply(asked.id, { words: "The ledger job.", idempotency_key: "saved" }).reply;
+  const to = { launch: { agent: FAKE, project_id: project.id } };
+  for (const [path, body, code] of [
+    ["/api/inbox/launch/settings", { enabled: true }, "launch_off"],
+    ["/api/inbox/launch/settings", { full_permissions: true }, "launch_off"],
+    ["/api/inbox/messages", { to, body: "New session.", idempotency_key: "compose" }, "launch_off"],
+    [`/api/inbox/messages/${asked.id}/reply`, { to, words: "New session.", idempotency_key: "reply" }, "launch_off"],
+    [`/api/inbox/messages/${saved.id}/resume`, {}, "launch_off"],
+    ["/api/inbox/pulls/risk", { make_now: true }, "code_review_off"],
+  ] as const) {
+    const answer = await w.post(path, { ...body, serverSession: w.server.serverSession });
+    expect(answer.ok).toBe(false);
+    expect(await answer.json()).toMatchObject({ code });
+  }
+  expect(w.config().inboxLaunch).toEqual({ enabled: true });
+  expect(w.server.store.launchedRoots()).toEqual([]);
+  expect(w.server.store.threadMessageIds(asked.thread_id)).toEqual([asked.id, saved.id]);
+  expect(fake.calls).toEqual([]);
+});
+
 const oldShip: InboxShip = {
   id: "shp_saved", key: "gh:github.com:sample/project:42", platform: "github",
   url: "https://github.com/sample/project/pull/42", title: "Sample PR", number: 42, repo: "sample/project", host: "github.com",
@@ -234,7 +271,7 @@ test("a linked Inbox cannot flip the locked capabilities, while a Checklist flip
     fetch(req) {
       const route = new URL(req.url).pathname.replace("/api/inbox/device/", "");
       called.push(route);
-      if (route === "health") return Response.json({ ok: true, inbox_id: peer, machine_links: 1, version: "0.29.10" });
+      if (route === "health") return Response.json({ ok: true, inbox_id: peer, machine_links: 1, version: "0.29.10", launch_from_machines: 1 });
       if (route === "events") return new Response(new ReadableStream({
         start: (controller) => controller.enqueue(new TextEncoder().encode('event: hello\ndata: {"cursor":0}\n\n')),
       }), { headers: { "Content-Type": "text/event-stream" } });
@@ -242,6 +279,7 @@ test("a linked Inbox cannot flip the locked capabilities, while a Checklist flip
         cursor: 0, sections: [], projects: [], pins: [], marks: ["capability-set", "cards", "routines", "ships"],
         capability_set: { board: stamp, code_review: stamp, scheduled_threads: stamp, steps: stamp },
       });
+      if (route === "sessions") return Response.json({ projects: [], home: "~", launch: { agents: [] } });
       return Response.json({ ok: true });
     },
   });
@@ -269,6 +307,18 @@ test("a linked Inbox cannot flip the locked capabilities, while a Checklist flip
       expect(await answer.json()).toMatchObject({ code });
     }
     expect(called).not.toContain("capabilities");
+    expect(await (await w.get(base + "/sessions")).json()).toEqual({ projects: [], home: "~" });
+    const to = { launch: { agent: FAKE, scratch: true } };
+    for (const [route, body] of [
+      ["messages", { to }],
+      ["messages/msg_peer/reply", { to }],
+      ["messages/msg_peer/resume", {}],
+      ["launch/lch_peer/retry", {}],
+      ["launch/lch_peer/trust", {}],
+    ] as const) {
+      expect(await (await w.post(base + "/" + route, { ...body, serverSession: w.server.serverSession })).json()).toMatchObject({ code: "launch_off" });
+      expect(called).not.toContain(route);
+    }
   } finally {
     door.stop(true);
   }
@@ -276,7 +326,7 @@ test("a linked Inbox cannot flip the locked capabilities, while a Checklist flip
 
 test("old window claims cannot show the locked features' intros or record a deferral", async () => {
   const w = await world({}, { version: "0.29.10", codeReviewOffer: true });
-  for (const id of ["board", "code_review", "review_welcome", "routines"]) {
+  for (const id of ["board", "code_review", "review_welcome", "routines", "launch_tip"]) {
     for (const answer of [undefined, "not_now"]) {
       const response = await w.post("/api/inbox/reveal", { id, answer, serverSession: w.server.serverSession });
       expect(response.status).toBe(200);

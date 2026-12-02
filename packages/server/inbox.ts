@@ -486,6 +486,7 @@ import {
   INBOX_CARD_ACTION_ON,
   INBOX_FORK_BOARD,
   INBOX_FORK_CODE_REVIEW,
+  INBOX_FORK_LAUNCH,
   INBOX_FORK_ROUTINES,
   INBOX_NOTE_AGENT_IDS,
   type InboxAgentId,
@@ -4336,7 +4337,7 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
       // A kept launch that starts later names its start too (inbox-launch-queue.ts `startsIn`).
       again_in: soonest(snoozeIntroRelease ? againIn(revealAgainAt(waitingFrom(state, now), now, revealTable), now) : null, launchQueue.startsIn(now.getTime())),
       // The Launch tip (outside the line): compose may claim it at the first plain New message.
-      launch_tip: launchTipDue(launchTipState()) && revealLineFree("setup", state, now),
+      launch_tip: INBOX_FORK_LAUNCH && launchTipDue(launchTipState()) && revealLineFree("setup", state, now),
       // The Sidebar tip (outside the line): the page may claim it at a calm moment beside the open sidebar.
       sidebar_tip: sidebarTipDue(sidebarTipState(), now.toISOString()) && revealLineFree("setup", state, now),
       // The Group tip (outside the line): the page may claim it at the first hover of a band with a menu.
@@ -8157,7 +8158,7 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
         const body = await readBody(req);
         if (checkServerSession(body, serverSession) === "mismatch") return json(serverSessionMismatchBody(INBOX_SERVER_SESSION_MISMATCH_ERROR), 409);
         const id = body.id;
-        if ((!INBOX_FORK_BOARD && id === "board") || (!INBOX_FORK_CODE_REVIEW && (id === "code_review" || id === "review_welcome")) || (!INBOX_FORK_ROUTINES && id === "routines")) {
+        if ((!INBOX_FORK_BOARD && id === "board") || (!INBOX_FORK_CODE_REVIEW && (id === "code_review" || id === "review_welcome")) || (!INBOX_FORK_ROUTINES && id === "routines") || (!INBOX_FORK_LAUNCH && id === "launch_tip")) {
           return json({ show: false });
         }
         if (body.answer !== undefined && body.answer !== "not_now") throw new InboxError("validation_error", "answer: not_now.", { field: "answer" });
