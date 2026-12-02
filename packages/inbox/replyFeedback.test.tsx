@@ -16,6 +16,7 @@ import { splitReplyFeedback, withoutElementDetails } from './replyFeedback';
 
 const hasDom = typeof document !== 'undefined';
 const { MessageBody } = (hasDom ? await import('./components/Thread') : { MessageBody: null }) as typeof import('./components/Thread');
+const { AnnotationsList } = (hasDom ? await import('./components/AnnotationsChip') : {}) as typeof import('./components/AnnotationsChip');
 
 const ROOT = '/work/shop';
 const AGENT_MSG = 'msg_01K7AGENT00000000000000000';
@@ -88,6 +89,21 @@ const BLOCK_PIN = () => ({
     htmlAnchor: { selector: 'rect[aria-label="Pro, W3"]', tagName: 'rect' },
     elementContext: { tag: 'rect', outline: '<rect aria-label="Pro, W3"></rect>', path: 'body > svg > rect' },
   },
+});
+
+test.skipIf(!hasDom)('legacy rendered-HTML message comments can be removed but cannot be edited', () => {
+  const legacy = BLOCK_PIN() as unknown as InboxAnnotationRecord;
+  const remove = async () => {};
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+  act(() => root!.render(
+    <AnnotationsList records={[legacy, ...RECORDS]} attachments={[IMAGE]} onEdit={async () => {}}
+      onRemove={remove} onOpen={() => {}} editing={null} onEditing={() => {}} at={null} onClose={() => {}} />,
+  ));
+  const actions = (id: string) => Array.from(host!.querySelectorAll(`[data-annotation-row="${id}"] .ib-aa`), (button) => button.textContent);
+  expect(actions(legacy.id)).toEqual(['Remove']);
+  expect(actions(RECORDS[0]!.id)).toEqual(['Edit', 'Remove']);
 });
 
 test("the split finds the export's section after the person's words, never one in a code block", () => {

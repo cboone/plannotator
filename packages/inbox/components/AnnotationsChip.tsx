@@ -211,7 +211,8 @@ export function AnnotationsList({
         const annotation = annotationOf(record);
         const tag = recordTag(record);
         const quote = recordQuote(record);
-        const isEditing = editing?.id === record.id;
+        const editable = !record.message || annotation.htmlBlockAnchor == null;
+        const isEditing = editable && editing?.id === record.id;
         return (
           <div className={`ib-arow${isEditing ? ' ib-ed' : ''}${at === record.id ? ' ib-at' : ''}`} key={record.id} data-annotation-row={record.id} aria-current={at === record.id || undefined}>
             <div className="ib-a1">
@@ -235,9 +236,11 @@ export function AnnotationsList({
               {!isEditing && (
                 <>
                   <span className="ib-sp" />
-                  <button type="button" className="ib-aa" onClick={() => onEditing({ id: record.id, text: annotation.text ?? '' })}>
-                    Edit
-                  </button>
+                  {editable && (
+                    <button type="button" className="ib-aa" onClick={() => onEditing({ id: record.id, text: annotation.text ?? '' })}>
+                      Edit
+                    </button>
+                  )}
                   <button type="button" className="ib-aa" disabled={busy} onClick={() => void run(() => onRemove(record))}>
                     Remove
                   </button>
