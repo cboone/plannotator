@@ -12,10 +12,11 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { T3Credentials } from "@plannotator/t3-code/auth";
 import type { T3Rpc } from "@plannotator/t3-code/t3-client";
 import { inboxId, type InboxThread } from "@plannotator/core/inbox-types";
-import { INBOX_WAKES_META_KEY } from "@plannotator/shared/inbox/connection";
+import { INBOX_BRIDGE_POLL_PATH, INBOX_WAKES_META_KEY } from "@plannotator/shared/inbox/connection";
 import { startInboxServer, type InboxServer } from "./inbox";
 import { INBOX_ASKER_RESTART_GRACE_MS } from "./inbox-sessions";
 import { INBOX_REPLY_ARRIVES_TEXT, INBOX_REPLY_READ_LATER_TEXT, INBOX_REPLY_T3_WHILE_RUNNING_TEXT } from "./inbox-mcp";
+import { createT3Claims } from "./inbox-t3-local";
 import { t3CeilingOfScope, t3GrantModeOf } from "./inbox-t3-wake";
 import { type FakeT3, startFakeT3, type T3Access, type T3RuntimeMode, T3_THREAD_ID_FORMS, t3ScopeOf } from "../../tests/helpers/fake-t3";
 
@@ -89,7 +90,16 @@ async function world(options: { grant?: boolean; threads?: string[]; now?: () =>
     return ((await response.json()) as { reply: { id: string } }).reply.id;
   };
   const thread = async (id: string) => ((await (await fetch(`${base}/api/inbox/threads/${id}`)).json()) as { thread: InboxThread }).thread;
-  return { server, client, t3, send, reply, thread, login };
+  const poll = async (session: string) => {
+    const response = await fetch(`${base}${INBOX_BRIDGE_POLL_PATH}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${server.token}` },
+      body: JSON.stringify({ session, host: "t3", waitMs: 0 }),
+    });
+    expect(response.status).toBe(200);
+    return ((await response.json()) as { commands: { id: string }[] }).commands.map((command) => command.id);
+  };
+  return { server, client, t3, send, reply, thread, login, poll };
 }
 
 /** Waits for `done`, up to 3 s. */
@@ -117,11 +127,18 @@ describe("a reply to a T3 Code thread", () => {
       body: "Which job next?", idempotency_key: "launched-ask", reply_to: root.id, wakes: true,
     }).message;
     const saved = await w.reply(asked.id, "Run the next ledger job.", "held");
+    const claimed = await w.reply(asked.id, "Check the ledger totals.", "claimed");
+    const claims = createT3Claims(join(store.dir, "t3-send"), () => Date.now() - 60_000);
+    expect(claims.make(claimed, THREAD, THREAD)).toBe(true);
     const delivered = await w.reply(ordinary.message_id, "Run the billing job.", "ordinary");
     await w.server.t3Wake.sweep();
-    expect(w.t3.sends.map((call) => call.clientRequestId)).toEqual([`plannotator-inbox-${delivered}`]);
+    expect(w.t3.attempts).toEqual([`plannotator-inbox-${delivered}`]);
     expect(store.message(saved)).toMatchObject({ body: expect.stringContaining("Run the next ledger job.") });
     expect(store.message(saved)?.delivery).toBeFalsy();
+    expect(store.message(claimed)?.delivery).toBeFalsy();
+    // Re-review finding 4: the lock leaves an old claim unreconciled, so only the unclaimed reply can be polled.
+    expect(await w.poll(THREAD)).toEqual([saved]);
+    expect(claims.has(claimed, THREAD)).toBe(true);
   });
 
   test("goes in once as a queued T3 turn, and is delivered when T3 takes it", async () => {

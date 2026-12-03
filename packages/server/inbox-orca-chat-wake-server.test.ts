@@ -21,6 +21,8 @@ import { createAgentEnvironmentFor } from "./inbox-agents";
 
 const SESSION = "6f1c2d3e-4b5a-4c6d-8e7f-0a1b2c3d4e5f";
 const CHAT = "3540ecf3-47c3-4876-b825-81bf5d6b3595";
+const ORDINARY_SESSION = "6f1c2d3e-4b5a-4c6d-8e7f-0a1b2c3d4e60";
+const ORDINARY_CHAT = "3540ecf3-47c3-4876-b825-81bf5d6b3596";
 
 const roots: string[] = [];
 const servers: InboxServer[] = [];
@@ -54,17 +56,18 @@ async function setup(orca: Partial<FakeOrcaState> = {}, launched = false) {
     launch: { id: inboxId("lch"), agent: "claude-code", session_ref: CHAT, session: SESSION, folder: project, scratch: false, started_at: new Date(clock.now).toISOString(), orca: {} },
   }).message : null;
   if (launch) server.store.recordDelivery(launch.id, to);
-  const asked = (await client.callTool({
+  const ask = async (session: string, replyTo?: string) => (await client.callTool({
     name: "send_message",
-    arguments: { subject: "Ship it?", body: "Ship the worker today?", project_path: project, agent_session: SESSION, agent_host: "claude-code", agent_name: "Claude Code", ...(launch ? { reply_to: launch.id } : {}) },
+    arguments: { subject: "Ship it?", body: "Ship the worker today?", project_path: project, agent_session: session, agent_host: "claude-code", agent_name: "Claude Code", ...(replyTo ? { reply_to: replyTo } : {}) },
     _meta: { [INBOX_WAKES_META_KEY]: true },
   })).structuredContent as { message_id: string; thread_id: string };
+  const asked = await ask(SESSION, launch?.id);
   /** One poll from the mod (`chat`: the Orca chat it names; null: an older mod): the ids it was handed. */
-  const poll = async (chat: string | null): Promise<string[]> => {
+  const poll = async (chat: string | null, session = SESSION): Promise<string[]> => {
     const response = await fetch(`${base}${INBOX_BRIDGE_POLL_PATH}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${server.token}` },
-      body: JSON.stringify({ session: SESSION, host: "claude-code", project_path: project, waitMs: 0, ...(chat ? { [INBOX_ORCA_CHAT_POLL_FIELD]: chat } : {}) }),
+      body: JSON.stringify({ session, host: "claude-code", project_path: project, waitMs: 0, ...(chat ? { [INBOX_ORCA_CHAT_POLL_FIELD]: chat } : {}) }),
     });
     expect(response.status).toBe(200);
     return (((await response.json()) as { commands?: { id: string }[] }).commands ?? []).map((command) => command.id);
@@ -79,8 +82,8 @@ async function setup(orca: Partial<FakeOrcaState> = {}, launched = false) {
     expect(response.status).toBe(200);
   };
   const asker = async () => ((await (await fetch(`${base}/api/inbox/threads/${asked.thread_id}/sessions?asker=${SESSION}`)).json()) as { asker: { live: boolean } }).asker;
-  const reply = async (words: string) => {
-    const response = await fetch(`${base}/api/inbox/messages/${asked.message_id}/reply`, {
+  const reply = async (words: string, messageId = asked.message_id) => {
+    const response = await fetch(`${base}/api/inbox/messages/${messageId}/reply`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ serverSession: server.serverSession, idempotency_key: `k-${words}`, words }),
@@ -94,7 +97,7 @@ async function setup(orca: Partial<FakeOrcaState> = {}, launched = false) {
     clock.now += 15 * 60_000;
   };
   const sends = () => fake.calls().filter((call) => call.argv[0] === "orchestration" && call.argv[1] === "send");
-  return { fake, poll, delivered, asker, reply, thread, sleep, sends, asked };
+  return { fake, ask, poll, delivered, asker, reply, thread, sleep, sends, asked };
 }
 
 const waitFor = async (check: () => boolean | Promise<boolean>, ms = 5000) => {
@@ -105,12 +108,17 @@ const waitFor = async (check: () => boolean | Promise<boolean>, ms = 5000) => {
 
 describe("a Claude Code session in an Orca chat that Orca put to sleep", () => {
   test("an Inbox-launched chat keeps the reply without ringing Orca, and can still poll for it", async () => {
-    const w = await setup({}, true);
+    const w = await setup({ chats: { [CHAT]: { kind: "chat", open: true }, [ORDINARY_CHAT]: { kind: "chat", open: true } } }, true);
+    const ordinary = await w.ask(ORDINARY_SESSION);
     await w.poll(CHAT);
+    await w.poll(ORDINARY_CHAT, ORDINARY_SESSION);
     w.sleep();
     const sent = await w.reply("Run the next ledger job.");
-    await Bun.sleep(300);
-    expect(w.sends()).toHaveLength(0);
+    await w.reply("Run the billing job.", ordinary.message_id);
+    const reached = () => w.sends().some((call) => call.argv.includes(`orca_session_id:${ORDINARY_CHAT}`));
+    expect(await waitFor(reached)).toBe(true);
+    // The same wake drains these queued replies in order, so the ordinary ring follows any send to the launched chat.
+    expect(w.sends().map((call) => call.argv[call.argv.indexOf("--to") + 1])).toEqual([`orca_session_id:${ORDINARY_CHAT}`]);
     expect((await w.thread()).messages.find((message) => message.id === sent.id)).toMatchObject({
       body: expect.stringContaining("Run the next ledger job."),
     });
