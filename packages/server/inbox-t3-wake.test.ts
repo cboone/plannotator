@@ -11,11 +11,12 @@ import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { T3Credentials } from "@plannotator/t3-code/auth";
 import type { T3Rpc } from "@plannotator/t3-code/t3-client";
-import type { InboxThread } from "@plannotator/core/inbox-types";
-import { INBOX_WAKES_META_KEY } from "@plannotator/shared/inbox/connection";
+import { inboxId, type InboxThread } from "@plannotator/core/inbox-types";
+import { INBOX_BRIDGE_POLL_PATH, INBOX_WAKES_META_KEY } from "@plannotator/shared/inbox/connection";
 import { startInboxServer, type InboxServer } from "./inbox";
 import { INBOX_ASKER_RESTART_GRACE_MS } from "./inbox-sessions";
 import { INBOX_REPLY_ARRIVES_TEXT, INBOX_REPLY_READ_LATER_TEXT, INBOX_REPLY_T3_WHILE_RUNNING_TEXT } from "./inbox-mcp";
+import { createT3Claims } from "./inbox-t3-local";
 import { t3CeilingOfScope, t3GrantModeOf } from "./inbox-t3-wake";
 import { type FakeT3, startFakeT3, type T3Access, type T3RuntimeMode, T3_THREAD_ID_FORMS, t3ScopeOf } from "../../tests/helpers/fake-t3";
 
@@ -89,7 +90,16 @@ async function world(options: { grant?: boolean; threads?: string[]; now?: () =>
     return ((await response.json()) as { reply: { id: string } }).reply.id;
   };
   const thread = async (id: string) => ((await (await fetch(`${base}/api/inbox/threads/${id}`)).json()) as { thread: InboxThread }).thread;
-  return { server, client, t3, send, reply, thread, login };
+  const poll = async (session: string) => {
+    const response = await fetch(`${base}${INBOX_BRIDGE_POLL_PATH}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${server.token}` },
+      body: JSON.stringify({ session, host: "t3", waitMs: 0 }),
+    });
+    expect(response.status).toBe(200);
+    return ((await response.json()) as { commands: { id: string }[] }).commands.map((command) => command.id);
+  };
+  return { server, client, t3, send, reply, thread, login, poll };
 }
 
 /** Waits for `done`, up to 3 s. */
@@ -98,6 +108,39 @@ async function until(done: () => boolean): Promise<void> {
 }
 
 describe("a reply to a T3 Code thread", () => {
+  test("holds replies to an Inbox-launched T3 thread while an ordinary T3 thread still takes its reply", async () => {
+    const w = await world({ threads: [THREAD, OTHER] });
+    const ordinary = await w.send("Which job should the ordinary session run?", OTHER);
+    const store = w.server.store;
+    const projectId = store.message(ordinary.message_id)!.project_id;
+    const to = { host: "t3", session: THREAD };
+    const root = store.startPersonThread({
+      project_id: projectId, to, body: "Run the ledger job.", idempotency_key: "old-launch",
+      launch: {
+        id: inboxId("lch"), agent: "claude-code", session_ref: THREAD, session: THREAD,
+        folder: store.project(projectId)!.root, started_at: new Date().toISOString(), scratch: false, t3: {},
+      },
+    }).message;
+    store.recordDelivery(root.id, to);
+    const asked = store.sendMessage({
+      project_id: projectId, author: { kind: "agent", name: "T3 Code", ...to },
+      body: "Which job next?", idempotency_key: "launched-ask", reply_to: root.id, wakes: true,
+    }).message;
+    const saved = await w.reply(asked.id, "Run the next ledger job.", "held");
+    const claimed = await w.reply(asked.id, "Check the ledger totals.", "claimed");
+    const claims = createT3Claims(join(store.dir, "t3-send"), () => Date.now() - 60_000);
+    expect(claims.make(claimed, THREAD, THREAD)).toBe(true);
+    const delivered = await w.reply(ordinary.message_id, "Run the billing job.", "ordinary");
+    await w.server.t3Wake.sweep();
+    expect(w.t3.attempts).toEqual([`plannotator-inbox-${delivered}`]);
+    expect(store.message(saved)).toMatchObject({ body: expect.stringContaining("Run the next ledger job.") });
+    expect(store.message(saved)?.delivery).toBeFalsy();
+    expect(store.message(claimed)?.delivery).toBeFalsy();
+    // The lock leaves an old claim unreconciled, so only the unclaimed reply can be polled.
+    expect(await w.poll(THREAD)).toEqual([saved]);
+    expect(claims.has(claimed, THREAD)).toBe(true);
+  });
+
   test("goes in once as a queued T3 turn, and is delivered when T3 takes it", async () => {
     const w = await world();
     const sent = await w.send("Ship the worker today?");
@@ -327,9 +370,10 @@ describe("a reply to a T3 thread whose Claude runs the Claude Code mod: one owne
           arguments: { body: "Which queue?", project_path: "/tmp", agent_session: session, ...(host ? { agent_host: host } : {}) },
           ...(wakes ? { _meta: { [INBOX_WAKES_META_KEY]: true } } : {}),
         });
-        return (result.content as { text: string }[])[0]!.text.split("\n")[0]!;
+        // The thread's link ends the first line; the reply line is the second.
+        return (result.content as { text: string }[])[0]!.text.split("\n")[1]!;
       };
-      const ends = (text: string, line: string) => expect(text.endsWith(` ${line}`)).toBe(true);
+      const ends = (text: string, line: string) => expect(text === line || text.endsWith(` ${line}`)).toBe(true);
       // An interactive Claude Code session, Pi and OpenCode 2, each woken by its own connection.
       for (const host of ["claude-code", "pi", "opencode"]) ends(await send(host, `ses_${host}`, true), ARRIVES);
       // `claude -p` or another SDK session not under T3: the mod sends without the wake. An MCP-over-HTTP agent.

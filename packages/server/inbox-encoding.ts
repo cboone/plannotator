@@ -76,7 +76,9 @@ const PAGE_DOCUMENTS = `${INBOX_PAGES_PATH}/`;
 function compressible(req: Request, type: string): boolean {
   const kind = type.toLowerCase();
   if (kind.startsWith("application/json")) return true;
-  return kind.startsWith("text/html") && new URL(req.url).pathname.startsWith(PAGE_DOCUMENTS);
+  if (!kind.startsWith("text/html")) return false;
+  const path = new URL(req.url).pathname;
+  return path.startsWith(PAGE_DOCUMENTS);
 }
 
 export async function encodeInboxResponse(req: Request, res: Response): Promise<Response> {

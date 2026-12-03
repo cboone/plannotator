@@ -6,13 +6,14 @@
  * (components/Thread.tsx) draws what these decide.
  */
 
-import { isInboxActionReport, isInboxNote, type InboxMessageWire, type InboxQuestion, type InboxThread } from './inbox-types';
+import { isInboxActionReport, isInboxNote, isInboxRunDivider, type InboxMessageWire, type InboxQuestion, type InboxThread } from './inbox-types';
 import { QUESTION_ANSWERS_HEADING, type QuestionAnswer } from './question-block';
-import { INBOX_STILL_OPEN_LINE, sliceText } from './inbox-questions';
+import { INBOX_STILL_OPEN_LINE, inboxQuestionWaitsForList, sliceText } from './inbox-questions';
 import { withoutInboxSkillsBlock } from './skill-reference-block';
 import { INLINE_DESTINATION, stripInlineMarkup } from './inline-markdown';
 import { withoutInboxReplyQuoteLead } from './inbox-reply-quote';
 import { withoutInboxThreadMentions } from './inbox-thread-mention';
+import { skillReactionText } from './inbox-skill-reaction';
 
 /**
  * Where "new since you looked" starts: the seq of the person's last look at
@@ -44,10 +45,11 @@ export function isPersonReply(message: InboxMessageWire): boolean {
 /**
  * The person's own message that counts as a look: a reply or a New message,
  * never the Inbox's notes nor an action item's report (the Inbox writes it seconds
- * after the click, so agent news that landed meanwhile stays new).
+ * after the click, so agent news that landed meanwhile stays new), nor a routine's
+ * run divider (written on the routine's clock: an earlier run's unread result stays new).
  */
 export function isPersonLook(message: InboxMessageWire): boolean {
-  return isPersonReply(message) && !isInboxActionReport(message);
+  return isPersonReply(message) && !isInboxActionReport(message) && !isInboxRunDivider(message);
 }
 
 /** The agent messages after the boundary: new since the person's last look. */
@@ -61,7 +63,7 @@ export function newSinceLook(messages: readonly InboxMessageWire[], boundary: nu
 }
 
 /** A question that still asks something: not replaced, not orphaned. */
-const live = (q: InboxQuestion) => q.state !== 'superseded' && !q.orphaned;
+const live = (q: InboxQuestion) => q.state !== 'superseded' && q.state !== 'answered_in_reply' && !q.orphaned;
 
 /** The message holds a pick the person has not sent. */
 export function holdsUnsentPick(message: InboxMessageWire): boolean {
@@ -99,7 +101,7 @@ export const OPEN_NEWEST_MAX = 20;
  * newest OPEN_NEWEST_MAX (the read messages above it fold as before), so the
  * "New since you looked" line sits right above that fold and the thread
  * opens where it did. The thread's first message is never hidden. One
- * holding a pick not sent stays open, as before.
+ * holding a pick not sent stays open.
  */
 export function planFolds(messages: readonly InboxMessageWire[], fresh: ReadonlySet<string>, boundary: number | null): FoldPlan {
   const folded = new Set<string>();
@@ -254,7 +256,8 @@ export function foldSnippet(
       }
       return { kind: 'words', text: reasked === 1 ? 'Asked to re-ask the open question' : `Asked to re-ask ${reasked} open questions in one message` };
     }
-    const said = words(replyWords(message.body));
+    // A skill emoji's reply reads as the words "🦃 /bro" (inbox-skill-reaction.ts).
+    const said = skillReactionText(message) ?? words(replyWords(message.body));
     if (said) return { kind: 'words', text: said };
     const sent = messages.flatMap((m) => (m.questions ?? []).filter((q) => q.sent_reply_id === message.id && q.answer !== null));
     if (sent.length > 0) return { kind: 'answers', parts: answeredParts(sent) };
@@ -412,7 +415,7 @@ export function holdingsOf(message: InboxMessageWire, options: { delivered: bool
   const questions = (message.questions ?? []).filter(live);
   const isPicked = options.picked ?? ((q: InboxQuestion) => q.state === 'picked');
   const picks = questions.filter((q) => q.state !== 'sent' && isPicked(q)).length;
-  const open = questions.filter((q) => q.state !== 'sent' && !isPicked(q)).length;
+  const open = questions.filter((q) => inboxQuestionWaitsForList(q) && !isPicked(q)).length;
   const sent = questions.filter((q) => q.state === 'sent').length;
   if (picks > 0) out.push({ kind: 'picks', text: `${plural(picks, 'pick')} in your draft`, say: `${plural(picks, 'pick')} in your draft`, count: picks });
   if (open > 0) out.push({ kind: 'open', text: `${open} open ${open === 1 ? 'question' : 'questions'}`, say: `${open} open ${open === 1 ? 'question' : 'questions'}`, count: open });
@@ -445,3 +448,5 @@ export function isDelivered(message: InboxMessageWire, root: InboxMessageWire): 
 // A list row's grey line (inbox-row-preview.ts), through this subpath: core 0.25.22 is published, and a new subpath
 // would need a core release (packages/ui smoke:package), as inbox-rows-words goes through inbox-types.
 export { INBOX_ROW_PREVIEW_MAX, inboxRowPreview, inboxRowPreviewWords, type InboxRowPreviewInput, type InboxRowPreviewQuestion } from './inbox-row-preview';
+// A skill emoji's reply as the person reads it (inbox-skill-reaction.ts), through this subpath for the same reason.
+export { skillReactionShownBody, skillReactionText } from './inbox-skill-reaction';

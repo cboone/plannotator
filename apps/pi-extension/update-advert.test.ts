@@ -2,7 +2,8 @@
  * The Pi mirror of packages/server/update-advert.test.ts: Pi's review windows
  * get `updateAvailable` from the shared cache, compared with this package's
  * version, with Pi's own command (`pi update --extensions`), never the install
- * script; nothing while update checks are off or for another origin.
+ * script. The fork's prerelease version does not advertise a stable upstream
+ * package update. Other origins and disabled update checks also stay quiet.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -41,15 +42,20 @@ afterEach(() => {
 const payload = async (url: string, path = "/api/plan") => (await (await fetch(`${url}${path}`)).json()) as Record<string, unknown>;
 
 describe("updateAvailable on the Pi servers", () => {
-	test("plan, annotate and review: the Pi command, this package's version", async () => {
+	test("plan, annotate and review advertise updates for stable Pi builds", async () => {
 		const plan = await startPlanReviewServer({ plan: "# Plan", origin: "pi", htmlContent: MINIMAL_HTML });
 		const annotate = await startAnnotateServer({ markdown: "# T", filePath: join(dataDir, "t.md"), htmlContent: MINIMAL_HTML });
 		const review = await startReviewServer({ rawPatch: PATCH, gitRef: "HEAD", htmlContent: MINIMAL_HTML });
 		try {
-			const expected = { version: "99.0.0", current: piExtensionVersion(), action: "pi", command: "pi update --extensions" };
-			expect((await payload(plan.url)).updateAvailable).toMatchObject(expected);
-			expect((await payload(annotate.url)).updateAvailable).toMatchObject(expected);
-			expect((await payload(review.url, "/api/diff")).updateAvailable).toMatchObject(expected);
+			const current = piExtensionVersion();
+			const responses = await Promise.all([payload(plan.url), payload(annotate.url), payload(review.url, "/api/diff")]);
+			for (const response of responses) {
+				if (current && /-cboone\.\d+$/.test(current)) {
+					expect(response.updateAvailable).toBeUndefined();
+				} else {
+					expect(response.updateAvailable).toMatchObject({ version: "99.0.0", current, action: "pi", command: "pi update --extensions" });
+				}
+			}
 		} finally {
 			plan.stop();
 			annotate.stop();
