@@ -491,6 +491,29 @@ describe("linked machines, on three real Inboxes", () => {
     }
   });
 
+  test("agent puts a returned plain reply away in both linked Inbox lists", async () => {
+    for (const [home, viewer] of [[A, B], [B, A]] as const) {
+      const agent = await agentOn(home);
+      try {
+        const root = await agent.send("Release follow-up.", { thread: "Archive plain return" });
+        const archive = () => agent.client.callTool({ name: "resolve_message", arguments: { message_id: root.thread_id } });
+        const listsThread = async (machine: Machine) => {
+          const result = await getJson(machine, "/api/inbox/threads?machines=1&archived=exclude");
+          return result.sections.some((section: Json) => section.threads.some((row: Json) => row.thread_id === root.thread_id));
+        };
+        expect((await archive()).isError).not.toBe(true);
+        await agent.send("The release is staged.", { reply_to: root.message_id });
+        await waitFor("returned thread on the linked Inbox", () => listsThread(viewer));
+        expect(await listsThread(home)).toBe(true);
+        expect((await archive()).isError).not.toBe(true);
+        expect(await listsThread(home)).toBe(false);
+        await waitFor("repeat archive on the linked Inbox", async () => !(await listsThread(viewer)));
+      } finally {
+        await agent.client.close();
+      }
+    }
+  });
+
   test("2b. B's live sessions move its row on A with no record written: A's copy of the row does not go stale", async () => {
     const agent = await agentOn(B);
     try {

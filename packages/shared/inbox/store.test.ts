@@ -1425,10 +1425,7 @@ class ThreadStateModel {
       }
       case "resolve": {
         if (!thread.resolved && !op.resolved) return "ok";
-        if (thread.resolved && op.resolved) {
-          const { open, picked } = this.counts(thread);
-          if (open === 0 && picked === 0) return "ok";
-        }
+        if (thread.resolved && op.resolved && !thread.messages.some((m) => m.tick > thread.archive && m.note === null)) return "ok";
         if (thread.resolved && thread.read !== null && thread.read > thread.archive) {
           thread.read = null;
           thread.seenBeforeRead = undefined;

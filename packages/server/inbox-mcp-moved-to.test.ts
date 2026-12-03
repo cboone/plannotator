@@ -65,6 +65,24 @@ test("read_thread of the old thread by the orchestrator or a third session (wind
   expect(w.store.pendingReplies("ses_third")).toEqual([]);
 });
 
+test("moving a returned thread archives its reply and records the move in one archive", async () => {
+  const w = world();
+  const old = (await w.call("send_message", "ses_sub", { body: ASK("Retry failed charges?") })).structuredContent!;
+  const id = String(old.thread_id);
+  w.store.resolveThread(id, true, "person");
+  const reply = (await w.call("send_message", "ses_sub", { reply_to: id, body: ASK("Retry timed-out charges?") })).structuredContent!;
+  const brief = (await w.call("send_message", "ses_orch", { thread: "Brief", body: ASK("Retry timed-out charges?") })).structuredContent!;
+  const archive = () => w.call("resolve_message", "ses_orch", { message_id: id, moved_to: brief.thread_id });
+  expect((await archive()).isError).toBeUndefined();
+  expect(w.store.listRow(id)).toMatchObject({ back_from_archive: false });
+  expect(w.store.questionsOf(String(reply.message_id))[0]!.state).toBe("closed");
+  expect(w.store.message(id)?.moved_to?.thread_id).toBe(brief.thread_id);
+  expect(w.store.pendingReplies("ses_sub")).toHaveLength(1);
+  const cursor = w.store.cursor();
+  expect((await archive()).isError).toBeUndefined();
+  expect(w.store.cursor()).toBe(cursor);
+});
+
 test("the close-out pushes nothing to the person's phone: its one new message is the note, which pushes nothing", async () => {
   const w = world();
   const old = (await w.call("send_message", "ses_sub", { subject: "Retry policy", body: ASK("Retry failed charges?") })).structuredContent!;

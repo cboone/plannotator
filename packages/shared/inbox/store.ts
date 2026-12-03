@@ -6311,36 +6311,47 @@ export class InboxStore {
     const root = this.messages.get(message.thread_id);
     if (!root) throw new InboxError("message_not_found", `No thread ${message.thread_id}.`);
     const moved = movedTo ? this.movedToOf(root, resolved, movedTo) : null;
-    const isResolved = root.resolved_at !== null;
-    const pending = isResolved && resolved ? this.archivedOpenItems(root.id) : null;
-    if (moved && (!isResolved || JSON.stringify(root.moved_to ?? null) !== JSON.stringify(moved))) {
-      // The archive line itself carries where the questions went (or, on an archived thread, one more root line).
-      // A note not delivered yet that points elsewhere goes first (its session is told again, with this target).
-      this.withdrawMovedNotes(root.id, moved.thread_id);
-      const waiting = this.movedNoteRecipients(root.id, movedTo!.session!.trim());
-      const at = this.stamp();
-      this.appendMessage({ ...root, resolved_at: root.resolved_at ?? at, moved_to: moved }, at);
-      this.tellMoved(root, moved, movedTo!.session!.trim(), waiting);
-    } else if (isResolved !== resolved || (pending && (pending.questions > 0 || pending.actions > 0))) {
+    const archiveSeq = this.archiveSeq(root.id);
+    const isResolved = archiveSeq !== null;
+    let archiveChanged = isResolved !== resolved;
+    if (resolved && archiveSeq !== null) {
+      if (by === "person") {
+        const { questions, actions } = this.archivedOpenItems(root.id);
+        archiveChanged = questions + actions > 0;
+      } else {
+        archiveChanged = this.threadMessages(root.id).some(
+          (member) => (this.messageSeq.get(member.id) ?? 0) > archiveSeq && !isInboxNote(member),
+        );
+      }
+    }
+    const moveChanged = moved !== null && JSON.stringify(root.moved_to ?? null) !== JSON.stringify(moved);
+    if (archiveChanged || moveChanged) {
+      const caller = movedTo?.session?.trim();
+      // Withdraw notes for the former target before collecting the recipients for the new one.
+      if (moveChanged) this.withdrawMovedNotes(root.id, moved.thread_id);
+      const waiting = moveChanged && caller ? this.movedNoteRecipients(root.id, caller) : null;
       const at = this.stamp();
       // Replay recognizes a new archive by its changed timestamp, even when two archives share a clock tick.
-      const resolvedAt = resolved ? (at === root.resolved_at ? new Date(Date.parse(at) + 1).toISOString() : at) : null;
+      let resolvedAt = root.resolved_at;
+      if (archiveChanged) {
+        resolvedAt = resolved ? (at === root.resolved_at ? new Date(Date.parse(at) + 1).toISOString() : at) : null;
+      }
       // Replacing or dropping an archive also drops a Mark read made while it stood (on
       // what came back): it covered only the part after the archive line, and
       // must not hold the reopened thread in Quiet over the questions the
       // archive had closed. Written in the same root line, so a replay agrees.
-      const archiveSeq = this.archiveSeq(root.id);
-      const readWhileArchived = archiveSeq !== null && root.person_read_seq != null && root.person_read_seq > archiveSeq;
+      const readWhileArchived = archiveChanged && archiveSeq !== null && root.person_read_seq != null && root.person_read_seq > archiveSeq;
       this.appendMessage(
         {
           ...root,
           resolved_at: resolvedAt,
           ...(readWhileArchived ? { person_read_seq: null, person_read_at: null, person_seen_before_read: undefined } : {}),
           // Unarchive ends "moved to": the thread is the person's open thread again.
-          ...(!resolved && root.moved_to ? { moved_to: null } : {}),
+          ...(moveChanged ? { moved_to: moved } : !resolved && root.moved_to ? { moved_to: null } : {}),
         },
         at,
       );
+      if (moveChanged && caller && waiting) this.tellMoved(root, moved, caller, waiting);
       // And a note not delivered yet no longer holds ("don't wait on them here"): it is withdrawn, never handed.
       if (!resolved) this.withdrawMovedNotes(root.id, null);
     }
