@@ -37,6 +37,11 @@ jobs:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile
       - run: bash apps/pi-extension/vendor.sh
+      - name: Fetch released plugin fixtures from upstream
+        if: matrix.suite == 'full'
+        run: >-
+          git fetch --no-tags https://github.com/backnotprop/plannotator.git
+          tag v0.28.8 tag v0.28.30
       - name: Run full Bun suite
         if: matrix.suite == 'full'
         run: bun test
