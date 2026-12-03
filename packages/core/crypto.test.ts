@@ -2,7 +2,7 @@
  * End-to-end encryption tests for the paste service.
  *
  * Tests the full pipeline: compress → encrypt → store → retrieve → decrypt → decompress
- * Run: bun test packages/shared/crypto.test.ts
+ * Set PLANNOTATOR_PASTE_URL to a loopback paste service to run the HTTP cases.
  */
 
 import { describe, expect, test } from "bun:test";
@@ -30,7 +30,14 @@ function decompress(b64: string): unknown {
   return JSON.parse(new TextDecoder().decode(decompressed));
 }
 
-const PASTE_API = "https://plannotator-paste.plannotator.workers.dev";
+const pasteUrl = URL.parse(process.env.PLANNOTATOR_PASTE_URL ?? "");
+const pasteApi = pasteUrl && ["http:", "https:"].includes(pasteUrl.protocol)
+  && ["127.0.0.1", "[::1]"].includes(pasteUrl.hostname) ? pasteUrl.origin : null;
+
+function pasteRequest(path: string, init?: RequestInit): Promise<Response> {
+  if (!pasteApi) throw new Error("The paste integration requires a loopback origin");
+  return fetch(`${pasteApi}/api/paste${path}`, { ...init, redirect: "error" });
+}
 
 // Realistic plan payload matching SharePayload shape
 const SAMPLE_PAYLOAD = {
@@ -107,9 +114,9 @@ describe("full pipeline: compress → encrypt → decrypt → decompress", () =>
   });
 });
 
-// --- Integration tests (hit live paste service) ---
+// --- Integration tests against a local paste service ---
 
-describe("live paste service E2E", () => {
+describe.skipIf(pasteApi === null)("loopback paste service E2E", () => {
   test("encrypt → POST → GET → decrypt → decompress", async () => {
     // 1. Compress
     const compressed = await compress(SAMPLE_PAYLOAD);
@@ -118,7 +125,7 @@ describe("live paste service E2E", () => {
     const { ciphertext, key } = await encrypt(compressed);
 
     // 3. Store — server sees only ciphertext
-    const postRes = await fetch(`${PASTE_API}/api/paste`, {
+    const postRes = await pasteRequest("", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ data: ciphertext }),
@@ -128,7 +135,7 @@ describe("live paste service E2E", () => {
     expect(id).toMatch(/^[A-Za-z0-9]{8}$/);
 
     // 4. Retrieve
-    const getRes = await fetch(`${PASTE_API}/api/paste/${id}`);
+    const getRes = await pasteRequest(`/${id}`);
     expect(getRes.status).toBe(200);
 
     // Verify Cache-Control header
@@ -152,14 +159,14 @@ describe("live paste service E2E", () => {
     const compressed = await compress({ p: "secret plan", a: [] });
     const { ciphertext } = await encrypt(compressed);
 
-    const postRes = await fetch(`${PASTE_API}/api/paste`, {
+    const postRes = await pasteRequest("", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ data: ciphertext }),
     });
     const { id } = (await postRes.json()) as { id: string };
 
-    const getRes = await fetch(`${PASTE_API}/api/paste/${id}`);
+    const getRes = await pasteRequest(`/${id}`);
     const { data } = (await getRes.json()) as { data: string };
 
     // Data is opaque — cannot be decompressed without decryption
@@ -167,7 +174,7 @@ describe("live paste service E2E", () => {
   });
 
   test("expired/nonexistent paste returns 404", async () => {
-    const res = await fetch(`${PASTE_API}/api/paste/ZZZZZZZZ`);
+    const res = await pasteRequest("/ZZZZZZZZ");
     expect(res.status).toBe(404);
   });
 });

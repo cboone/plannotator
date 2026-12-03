@@ -4,7 +4,7 @@
  * stage on a quiet backdrop; what it draws is fitted whole and centred, never cropped mid-content:
  *
  * - a picture or a video: the whole frame, contained;
- * - an HTML page: the page drawn small on a landscape sheet (a frame that runs no script);
+ * - an HTML page: a few lines of its source;
  * - a diagram: drawn small on a landscape sheet;
  * - Markdown and text: a small rendered page (the title in heading type, a few lines of body);
  * - a PDF: a page card with its name and page count (the Inbox has no PDF renderer, and adds none);
@@ -28,7 +28,7 @@ import { plural } from '../format';
 import { documentBlocks, extOf, isTable, pdfPageCount, tableRows } from '../wallFaceText';
 import { Icon } from '../icons';
 import { ArtifactDiagramFace } from './ArtifactDiagramFace';
-import { GuideFace, PageFrame, previewOf, typeMark, typedIcon } from './ArtifactsView';
+import { GuideFace, TextLines, previewOf, typeMark, typedIcon } from './ArtifactsView';
 import type { GuideArtifact } from '../artifacts';
 
 /** Text previews are read up to this size; a larger file keeps its card. */
@@ -37,9 +37,9 @@ const TEXT_MAX = 256 * 1024;
 const PDF_COUNT_MAX = 4 * 1024 * 1024;
 
 /** The file's first lines, read once the tile is near (shared with the thread grid's cache). */
-function useText(attachment: InboxAttachmentState | null, near: boolean, wanted: boolean): { text: string; html: string | null } | null {
+function useText(attachment: InboxAttachmentState | null, near: boolean, wanted: boolean): string | null {
   const source = useInboxFileSource();
-  const [preview, setPreview] = useState<{ text: string; html: string | null } | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
   const small = !!attachment && (attachment.current?.size ?? attachment.size) <= TEXT_MAX;
   useEffect(() => {
     if (!attachment || !near || !wanted || !small || attachment.unavailable?.code === 'attachment_changed_type') return;
@@ -186,6 +186,17 @@ export function WallFace({ row, near, guide, pages }: { row: InboxArtifactRow; n
   const wantsText = kind === 'markdown' || kind === 'text' || kind === 'code' || kind === 'html' || kind === 'mermaid' || kind === 'graphviz';
   const preview = useText(attachment, near, wantsText);
   const [failed, setFailed] = useState(false);
+  if (row.html && !attachment) {
+    // An html block (not a file): a quiet HTML card, as an attached page's before its preview; its page never runs here.
+    return (
+      <span className="ib-wf-file" data-face="html-block">
+        <span className="ib-wf-file-ic">
+          <Icon name={typedIcon('html')} size={22} />
+        </span>
+        <span className="ib-wf-file-ext">HTML</span>
+      </span>
+    );
+  }
   if (!attachment || !kind) {
     return (
       <span className="ib-wf-sheet ib-wf-guide" data-face="guide">
@@ -224,23 +235,23 @@ export function WallFace({ row, near, guide, pages }: { row: InboxArtifactRow; n
       </>
     );
   }
-  if (kind === 'html' && preview?.html) {
+  if (kind === 'html' && preview !== null) {
     return (
       <span className="ib-wf-sheet ib-wf-page" data-face="html">
-        <PageFrame html={preview.html} />
+        <TextLines text={preview} code />
       </span>
     );
   }
   if ((kind === 'mermaid' || kind === 'graphviz') && preview) {
     return (
       <span className="ib-wf-sheet ib-wf-diagram" data-face="diagram">
-        <ArtifactDiagramFace kind={kind} source={preview.text} fallback={<FileCard attachment={attachment} />} />
+        <ArtifactDiagramFace kind={kind} source={preview} fallback={<FileCard attachment={attachment} />} />
       </span>
     );
   }
-  if (kind === 'markdown' && preview) return <DocumentPage text={preview.text} markdown name={attachment.name} />;
-  if (kind === 'text' && preview) return isTable(attachment.name) ? <TableSheet text={preview.text} tab={extOf(attachment.name) === 'tsv'} /> : <DocumentPage text={preview.text} markdown={false} name={attachment.name} />;
-  if (kind === 'code' && preview) return <CodeLines text={preview.text} name={attachment.name} />;
+  if (kind === 'markdown' && preview) return <DocumentPage text={preview} markdown name={attachment.name} />;
+  if (kind === 'text' && preview) return isTable(attachment.name) ? <TableSheet text={preview} tab={extOf(attachment.name) === 'tsv'} /> : <DocumentPage text={preview} markdown={false} name={attachment.name} />;
+  if (kind === 'code' && preview) return <CodeLines text={preview} name={attachment.name} />;
   if (kind === 'pdf') return <PdfPage name={attachment.name} pages={pages} />;
   return <FileCard attachment={attachment} />;
 }

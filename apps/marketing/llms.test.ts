@@ -27,7 +27,18 @@ beforeAll(async () => {
   await writeFile(configPath, `import config from ${JSON.stringify(configUrl)};\nexport default { ...config, outDir: ${JSON.stringify(dist)} };\n`);
   const proc = Bun.spawn(
     [process.execPath, join(marketingRoot, 'node_modules/astro/bin/astro.mjs'), 'build', '--config', relative(marketingRoot, configPath)],
-    { cwd: marketingRoot, env: { ...process.env, ASTRO_TELEMETRY_DISABLED: '1', GITHUB_TOKEN: '', GH_TOKEN: '' }, stdout: 'pipe', stderr: 'pipe' },
+    {
+      cwd: marketingRoot,
+      env: {
+        ...process.env,
+        PLANNOTATOR_TEST_SANDBOX: temporaryRoot,
+        ASTRO_TELEMETRY_DISABLED: '1',
+        GITHUB_TOKEN: '',
+        GH_TOKEN: '',
+      },
+      stdout: 'pipe',
+      stderr: 'pipe',
+    },
   );
   const [code, out, err] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
   expect(code, out + err).toBe(0);
@@ -44,7 +55,8 @@ describe('the agent pages', () => {
   test('every agent with a page on the site reaches llms.txt, the Inbox page and its own page', async () => {
     const slugs = files('inbox/agents/*/index.html').map((f) => f.split('/')[2]).sort();
     expect(slugs.length).toBeGreaterThan(10);
-    expect(agentPages()).toEqual(slugs.map((slug) => `llms/agents/${slug}.md`));
+    // Sorted as paths: `claude-code-routine.md` comes before `claude-code.md`, the slugs the other way round.
+    expect(agentPages()).toEqual(slugs.map((slug) => `llms/agents/${slug}.md`).sort());
     const root = await read('llms.txt');
     const inbox = await read('llms/inbox.md');
     for (const slug of slugs) {

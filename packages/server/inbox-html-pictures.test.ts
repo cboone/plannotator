@@ -62,6 +62,23 @@ function attrOf(html: string, tag: string, id: string, attr = "src"): string {
 }
 
 describe("Inbox: an attached page's pictures from anywhere", () => {
+  test("an attachment in the Inbox data folder cannot serve protected assets", async () => {
+    const dataDir = mkdtempSync(join(tmp, "protected-"));
+    const inboxDir = join(dataDir, "inbox");
+    mkdirSync(inboxDir);
+    for (const name of ["secrets.json", "runs.json", "example.json"]) {
+      writeFileSync(join(inboxDir, name), "{}");
+    }
+    symlinkSync(join(inboxDir, "secrets.json"), join(inboxDir, "alias.json"));
+    const assets = createInboxHtmlAssets(dataDir);
+    const html = assets.rewriteHtml("<p>Example</p>", join(inboxDir, "index.html"));
+    const base = /<base href="([^"]+)"/.exec(html)![1]!;
+    expect((await get(assets, `${base}example.json`)).status).toBe(200);
+    for (const name of ["secrets.json", "alias.json", "runs.json"]) {
+      expect((await get(assets, `${base}${name}`)).status).toBe(404);
+    }
+  });
+
   test("a png one folder up, in another folder by absolute path or file: URL, in srcset and CSS, loads as the image it is", async () => {
     const { htmlPath, other } = layout();
     const html = `<!doctype html><html><head></head><body>
