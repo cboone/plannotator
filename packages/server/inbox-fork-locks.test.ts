@@ -165,6 +165,7 @@ test("all four settings read off even when saved on, and launch entry points ref
   expect(await (await w.get("/api/inbox/launch/settings")).json()).toMatchObject({ launch: { enabled: false } });
   expect(await (await w.get("/api/inbox/sessions")).json()).not.toHaveProperty("launch");
   expect(await (await w.get("/api/inbox/launch/folders")).json()).toMatchObject({ code: "launch_off" });
+  expect(await (await w.get("/api/inbox/launch/places?start_in=orca")).json()).toMatchObject({ code: "launch_off" });
   const project = w.server.store.ensureProject({ root: w.root, name: "project" });
   const asked = w.server.store.sendMessage({
     project_id: project.id, author: { kind: "agent", host: "opencode", session: "ses-ended", name: "OpenCode" },
@@ -175,6 +176,9 @@ test("all four settings read off even when saved on, and launch entry points ref
   for (const [path, body, code] of [
     ["/api/inbox/launch/settings", { enabled: true }, "launch_off"],
     ["/api/inbox/launch/settings", { full_permissions: true }, "launch_off"],
+    ["/api/inbox/launch/settings", { start_in: "orca" }, "launch_off"],
+    ["/api/inbox/pulls/docket", {}, "code_review_off"],
+    ["/api/inbox/pulls/reviewed", {}, "code_review_off"],
     ["/api/inbox/messages", { to, body: "New session.", idempotency_key: "compose" }, "launch_off"],
     [`/api/inbox/messages/${asked.id}/reply`, { to, words: "New session.", idempotency_key: "reply" }, "launch_off"],
     [`/api/inbox/messages/${saved.id}/resume`, {}, "launch_off"],
@@ -295,7 +299,13 @@ test("a linked Inbox cannot flip the locked capabilities, while a Checklist flip
     for (let tries = 0; tries < 200 && w.config().inboxSteps !== true; tries++) await Bun.sleep(10);
     expect(w.config()).toMatchObject({ inboxSteps: true, inboxBoard: false, inboxCodeReview: false, inboxScheduledThreads: false });
     const base = "/api/inbox/m/" + peer;
-    for (const [route, code] of [["cards", "board_off"], ["scheduled", "routines_off"], ["ships", "code_review_off"]]) {
+    for (const [route, code] of [
+      ["cards", "board_off"],
+      ["scheduled", "routines_off"],
+      ["ships", "code_review_off"],
+      ["pulls/docket", "code_review_off"],
+      ["pulls/reviewed", "code_review_off"],
+    ]) {
       const answer = await w.post(base + "/" + route, { serverSession: w.server.serverSession });
       expect(answer.ok).toBe(false);
       expect(await answer.json()).toMatchObject({ code });
@@ -308,6 +318,8 @@ test("a linked Inbox cannot flip the locked capabilities, while a Checklist flip
     }
     expect(called).not.toContain("capabilities");
     expect(await (await w.get(base + "/sessions")).json()).toEqual({ projects: [], home: "~" });
+    expect(await (await w.get(base + "/launch/places?start_in=orca")).json()).toMatchObject({ code: "launch_off" });
+    expect(called).not.toContain("launch/places");
     const to = { launch: { agent: FAKE, scratch: true } };
     for (const [route, body] of [
       ["messages", { to }],
