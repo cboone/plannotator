@@ -74,7 +74,7 @@ async function setup() {
     const sent = (await client.callTool({
       name: "send_message",
       arguments: { project_path: projectPath, agent_session: "ses_arch", agent_name: "Claude Code", reply_to: messageId, body },
-    })) as { structuredContent: { thread_id: string }; isError?: boolean };
+    })) as { structuredContent: { thread_id: string; message_id: string }; isError?: boolean };
     expect(sent.isError ?? false).toBe(false);
     return sent.structuredContent;
   };
@@ -97,6 +97,89 @@ const ids = (rows: readonly InboxListRow[]) => rows.map((r) => r.thread_id);
 const allRows = (model: ListModel) => model.sections.flatMap((s) => s.threads);
 
 describe("archived threads", () => {
+  test("window Archive and resolve_message close questions and actions, including after a reply brings the thread back", async () => {
+    const { server, client, billing, send, reply } = await setup();
+    const items = ":::question\nShip it?\n\n- [ ] Yes\n- [ ] No\n:::\n\n:::action\nConfirm the release.\n:::";
+    const windowThread = await send(billing, "Window archive", items);
+    const agentThread = await send(billing, "Agent archive", items);
+    const agentResolve = async (messageId: string, resolved?: boolean) => {
+      const result = await client.callTool({
+        name: "resolve_message",
+        arguments: { message_id: messageId, resolved },
+      });
+      expect(result.isError).not.toBe(true);
+    };
+    const states = async (threadId: string, messageId = threadId) => {
+      const { thread } = await getJson<{ thread: { messages: { id: string; questions?: { kind: string; state: string }[] }[] } }>(
+        server, `/api/inbox/threads/${threadId}`,
+      );
+      return thread.messages.find((message) => message.id === messageId)?.questions?.map(({ kind, state }) => [kind, state]);
+    };
+    const open = [["single", "open"], ["action", "open"]];
+    const closed = [["single", "closed"], ["action", "closed"]];
+
+    await resolve(server, windowThread.thread_id, true);
+    await agentResolve(agentThread.thread_id);
+    expect(await states(windowThread.thread_id)).toEqual(closed);
+    expect(await states(agentThread.thread_id)).toEqual(closed);
+
+    const windowReply = await reply(billing, windowThread.thread_id, items);
+    const agentReply = await reply(billing, agentThread.thread_id, items);
+    expect(await states(windowThread.thread_id, windowReply.message_id)).toEqual(open);
+    expect(await states(agentThread.thread_id, agentReply.message_id)).toEqual(open);
+
+    await resolve(server, windowThread.thread_id, true);
+    await agentResolve(agentReply.message_id);
+    expect(await states(windowThread.thread_id, windowReply.message_id)).toEqual(closed);
+    expect(await states(agentThread.thread_id, agentReply.message_id)).toEqual(closed);
+
+    await agentResolve(agentReply.message_id, false);
+    expect(server.store.threadSummary(agentThread.thread_id)?.resolved_at).toBeNull();
+    expect(await states(agentThread.thread_id)).toEqual(open);
+    expect(await states(agentThread.thread_id, agentReply.message_id)).toEqual(open);
+  });
+
+  for (const by of ["person", "agent"] as const) {
+    for (const [kind, body, expected] of [
+      ["plain", "The release is staged.", []],
+      ["question", ":::question\nShip it?\n\n- [ ] Yes\n- [ ] No\n:::", ["open"]],
+      ["action", ":::action\nConfirm the release.\n:::", ["open"]],
+    ] as const) {
+      test(`agent archives a ${kind} reply after ${by} archive`, async () => {
+        const { server, client, billing, send, reply } = await setup();
+        const list = "/api/inbox/threads?archived=exclude";
+        const agentResolve = async (messageId: string, resolved: boolean) => {
+          const result = await client.callTool({ name: "resolve_message", arguments: { message_id: messageId, resolved } });
+          expect(result.isError).not.toBe(true);
+        };
+        const states = (messageId: string) => server.store.questionsOf(messageId).map(({ state }) => state);
+        for (const prior of ["Earlier work.", ":::question\nPick the release.\n\n- [ ] A\n- [ ] B\n:::\n\n:::action\nConfirm the build.\n:::"]) {
+          const { thread_id: id } = await send(billing, "Release", prior);
+          const oldStates = states(id);
+          expect(oldStates).toEqual(prior === "Earlier work." ? [] : ["open", "open"]);
+          if (by === "person") await resolve(server, id, true);
+          else await agentResolve(id, true);
+          const { message_id: returned } = await reply(billing, id, body);
+          expect(ids(allRows(await getJson<ListModel>(server, list)))).toContain(id);
+          expect(states(id)).toEqual(oldStates.map(() => "closed"));
+          expect(states(returned)).toEqual(expected);
+
+          await agentResolve(returned, true);
+          expect(ids(allRows(await getJson<ListModel>(server, list)))).not.toContain(id);
+          expect(states(returned)).toEqual(expected.map(() => "closed"));
+          const cursor = server.store.cursor();
+          await agentResolve(id, true);
+          expect(server.store.cursor()).toBe(cursor);
+
+          await agentResolve(id, false);
+          expect(ids(allRows(await getJson<ListModel>(server, list)))).toContain(id);
+          expect(states(id)).toEqual(oldStates);
+          expect(states(returned)).toEqual(expected);
+        }
+      });
+    }
+  }
+
   test("the default list keeps them in Quiet; ?archived=exclude leaves them out of every section", async () => {
     const { server, billing, send } = await setup();
     const kept = await send(billing, "Kept");

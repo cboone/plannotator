@@ -1231,11 +1231,10 @@
           "waiting": [
             "t3"
           ],
-          "new": [
-            "t1"
-          ],
+          "new": [],
           "sent": [],
           "quiet": [
+            "t1",
             "t2"
           ]
         },
@@ -1245,33 +1244,32 @@
           "waiting": [
             "t3"
           ],
-          "new": [
-            "t1"
-          ],
+          "new": [],
           "sent": [],
           "quiet": []
         },
         "archived": [
+          "t1",
           "t2"
         ],
         "counts": {
           "waiting": 1,
-          "unread": 2
+          "unread": 1
         },
         "threads": {
           "t1": {
-            "section": "new",
-            "unread": true,
+            "section": "quiet",
+            "unread": false,
             "unseen": 0,
             "read": false,
-            "archived": false,
-            "agent_after_archive": true,
-            "back_from_archive": true,
+            "archived": true,
+            "agent_after_archive": false,
+            "back_from_archive": false,
             "last": "m6",
             "questions": {
               "m1/q-c0f244f5": "closed",
-              "m2/q-c0f244f5": "picked",
-              "m3/q-c681ca8f": "sent"
+              "m2/q-c0f244f5": "closed",
+              "m3/q-c681ca8f": "closed"
             }
           },
           "t2": {

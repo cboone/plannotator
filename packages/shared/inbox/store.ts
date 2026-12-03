@@ -1121,16 +1121,32 @@ export class InboxStore {
     return store;
   }
 
+  /** Open an offline store for re-archiving without preparing the directory or pruning unrelated settings. */
+  static openForArchiveRepair(dataDir: string): InboxStore {
+    const store = new InboxStore(dataDir, () => new Date(), jsonlInboxLog);
+    store.loadRecords();
+    return store;
+  }
+
   // ─────────────────────────── reading ───────────────────────────
 
   private load(): void {
-    this.changes += 1;
     mkdirSync(this.dir, { recursive: true, mode: 0o700 });
     try {
       chmodSync(this.dir, 0o700);
     } catch {
       // Best effort (Windows, a filesystem without modes).
     }
+    this.loadRecords();
+    this.loadPins();
+    this.loadArtifactPins();
+    this.loadSnoozes();
+    this.loadPriority();
+    this.loadThreadTags();
+  }
+
+  private loadRecords(): void {
+    this.changes += 1;
     const contents = this.log.read();
     this.seq = Math.max(this.seq, contents.seqFloor);
     this.replyDrafts.clear();
@@ -1144,11 +1160,6 @@ export class InboxStore {
     lines.sort((a, b) => a.seq - b.seq);
     for (const line of lines) this.apply(line);
     this.repairUnsentAnswers();
-    this.loadPins();
-    this.loadArtifactPins();
-    this.loadSnoozes();
-    this.loadPriority();
-    this.loadThreadTags();
   }
 
   /**
@@ -2088,8 +2099,8 @@ export class InboxStore {
   }
 
   /**
-   * A message's questions read as closed because the person archived its
-   * thread after it arrived. A message an agent sent after the archive line
+   * A message's questions read as closed when its thread was archived
+   * after it arrived. A message an agent sent after the archive line
    * (a reply that brings the thread back) keeps its questions live, so the
    * list places the thread by them; the thread stays resolved.
    */
@@ -6260,6 +6271,22 @@ export class InboxStore {
     return next;
   }
 
+  /** Open or picked items still visible on messages after a thread's archive line. */
+  archivedOpenItems(threadId: string): { questions: number; actions: number } {
+    const counts = { questions: 0, actions: 0 };
+    if (!this.isResolved(threadId)) return counts;
+    for (const messageId of this.threadMembers.get(threadId) ?? []) {
+      const message = this.messages.get(messageId);
+      if (!message || this.closedByArchive(message)) continue;
+      for (const id of this.messageQuestions.get(messageId) ?? []) {
+        const record = this.questions.get(id)!;
+        const state = inboxQuestionState(record, false);
+        if (state === "open" || state === "picked") counts[record.kind === "action" ? "actions" : "questions"] += 1;
+      }
+    }
+    return counts;
+  }
+
   /**
    * Resolve (or reopen) the thread a message belongs to. `by`: whose Archive
    * it is. The person's Archive ends a snooze. An agent's `resolve_message`
@@ -6284,33 +6311,47 @@ export class InboxStore {
     const root = this.messages.get(message.thread_id);
     if (!root) throw new InboxError("message_not_found", `No thread ${message.thread_id}.`);
     const moved = movedTo ? this.movedToOf(root, resolved, movedTo) : null;
-    const isResolved = root.resolved_at !== null;
-    if (moved && (!isResolved || JSON.stringify(root.moved_to ?? null) !== JSON.stringify(moved))) {
-      // The archive line itself carries where the questions went (or, on an archived thread, one more root line).
-      // A note not delivered yet that points elsewhere goes first (its session is told again, with this target).
-      this.withdrawMovedNotes(root.id, moved.thread_id);
-      const waiting = this.movedNoteRecipients(root.id, movedTo!.session!.trim());
+    const archiveSeq = this.archiveSeq(root.id);
+    const isResolved = archiveSeq !== null;
+    let archiveChanged = isResolved !== resolved;
+    if (resolved && archiveSeq !== null) {
+      if (by === "person") {
+        const { questions, actions } = this.archivedOpenItems(root.id);
+        archiveChanged = questions + actions > 0;
+      } else {
+        archiveChanged = this.threadMessages(root.id).some(
+          (member) => (this.messageSeq.get(member.id) ?? 0) > archiveSeq && !isInboxNote(member),
+        );
+      }
+    }
+    const moveChanged = moved !== null && JSON.stringify(root.moved_to ?? null) !== JSON.stringify(moved);
+    if (archiveChanged || moveChanged) {
+      const caller = movedTo?.session?.trim();
+      // Withdraw notes for the former target before collecting the recipients for the new one.
+      if (moveChanged) this.withdrawMovedNotes(root.id, moved.thread_id);
+      const waiting = moveChanged && caller ? this.movedNoteRecipients(root.id, caller) : null;
       const at = this.stamp();
-      this.appendMessage({ ...root, resolved_at: root.resolved_at ?? at, moved_to: moved }, at);
-      this.tellMoved(root, moved, movedTo!.session!.trim(), waiting);
-    } else if (isResolved !== resolved) {
-      const at = this.stamp();
-      // Unarchive drops a Mark read made while the thread was archived (on
+      // Replay recognizes a new archive by its changed timestamp, even when two archives share a clock tick.
+      let resolvedAt = root.resolved_at;
+      if (archiveChanged) {
+        resolvedAt = resolved ? (at === root.resolved_at ? new Date(Date.parse(at) + 1).toISOString() : at) : null;
+      }
+      // Replacing or dropping an archive also drops a Mark read made while it stood (on
       // what came back): it covered only the part after the archive line, and
       // must not hold the reopened thread in Quiet over the questions the
       // archive had closed. Written in the same root line, so a replay agrees.
-      const archiveSeq = this.archiveSeq(root.id);
-      const readWhileArchived = !resolved && archiveSeq !== null && root.person_read_seq != null && root.person_read_seq > archiveSeq;
+      const readWhileArchived = archiveChanged && archiveSeq !== null && root.person_read_seq != null && root.person_read_seq > archiveSeq;
       this.appendMessage(
         {
           ...root,
-          resolved_at: resolved ? at : null,
+          resolved_at: resolvedAt,
           ...(readWhileArchived ? { person_read_seq: null, person_read_at: null, person_seen_before_read: undefined } : {}),
           // Unarchive ends "moved to": the thread is the person's open thread again.
-          ...(!resolved && root.moved_to ? { moved_to: null } : {}),
+          ...(moveChanged ? { moved_to: moved } : !resolved && root.moved_to ? { moved_to: null } : {}),
         },
         at,
       );
+      if (moveChanged && caller && waiting) this.tellMoved(root, moved, caller, waiting);
       // And a note not delivered yet no longer holds ("don't wait on them here"): it is withdrawn, never handed.
       if (!resolved) this.withdrawMovedNotes(root.id, null);
     }

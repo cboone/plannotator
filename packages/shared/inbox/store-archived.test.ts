@@ -45,6 +45,27 @@ function cameBack(store: InboxStore, reply = ASK("Ship it today?", true)) {
 const yes = (q: { key: string; kind: string; prompt: string }) => ({ v: 1, key: q.key, kind: q.kind, prompt: q.prompt, selected: ["Yes"] }) as never;
 
 describe("a thread that came back from the archive", () => {
+  test("agent re-archives on the same clock tick and ignores later rewrites of existing messages", () => {
+    const dir = mkdtempSync(join(tmpdir(), "plannotator-repeat-archive-"));
+    roots.push(dir);
+    const store = InboxStore.open(dir, { now: () => new Date("2026-11-01T12:00:00.000Z") });
+    const { root, after } = cameBack(store, "The nightly build is green again.");
+    const firstArchive = store.archiveSeq(root.id)!;
+    store.resolveThread(root.id, true, "person");
+    expect(store.archiveSeq(root.id)).toBe(firstArchive);
+    store.resolveThread(root.id, true, "agent");
+    const archive = store.archiveSeq(root.id)!;
+    expect(archive).toBeGreaterThan(store.messageCursor(after.id)!);
+    expect(inboxRowArchived(store.listRow(root.id)!)).toBe(true);
+
+    const replay = InboxStore.open(dir);
+    expect(replay.archiveSeq(root.id)).toBe(archive);
+    replay.markSeen(root.id);
+    const cursor = replay.cursor();
+    replay.resolveThread(root.id, true, "agent");
+    expect(replay.cursor()).toBe(cursor);
+  });
+
   test("is back in the list as its reply asks; the archive-closed question stays closed; it stays resolved; replay equals live", () => {
     const { store, dir } = open();
     const { root, after } = cameBack(store);
