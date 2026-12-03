@@ -188,9 +188,9 @@ describe("launchSwitchEndpoint: who asks", () => {
     expect(launchSwitchEndpoint({ PLANNOTATOR_LAUNCH_URL: "https://evil.example/launch.json" }, true, true)).toBe(LAUNCH_SWITCH_URL);
     expect(launchSwitchEndpoint({ PLANNOTATOR_LAUNCH_URL: LOOP }, true, true)).toBe(LAUNCH_SWITCH_URL);
   });
-  test("DO_NOT_TRACK does not close it: it follows the daily ping, whose one off switch is NO_ANON_PING", () => {
-    expect(launchSwitchEndpoint({ DO_NOT_TRACK: "1" }, true, true)).toBe(LAUNCH_SWITCH_URL);
-    expect(launchSwitchEndpoint({ DO_NOT_TRACK: "1", PLANNOTATOR_TEST_SANDBOX: "1", PLANNOTATOR_LAUNCH_URL: LOOP }, false, true)).toBe(LOOP);
+  test("DO_NOT_TRACK closes the launch announcement while update checks stay on", () => {
+    expect(launchSwitchEndpoint({ DO_NOT_TRACK: "1" }, true, true)).toBeNull();
+    expect(launchSwitchEndpoint({ DO_NOT_TRACK: "1", PLANNOTATOR_TEST_SANDBOX: "1", PLANNOTATOR_LAUNCH_URL: LOOP }, false, true)).toBeNull();
   });
   test("under the sandbox, only a loopback URL", () => {
     expect(launchSwitchEndpoint({ PLANNOTATOR_TEST_SANDBOX: "1", PLANNOTATOR_LAUNCH_URL: LOOP }, false, true)).toBe(LOOP);

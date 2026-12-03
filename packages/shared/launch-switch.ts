@@ -20,7 +20,7 @@
  * Who asks (every gate, in order; `launchSwitchEndpoint`): no request at all when
  *  - PLANNOTATOR_LAUNCH_URL=off;
  *  - update checks are off (PLANNOTATOR_UPDATE_CHECK=0, or `updateCheck: false` in config.json);
- *  - the daily ping's environment opt-outs are set (NO_ANON_PING, a CI variable: parseTelemetryEnvOff);
+ *  - DO_NOT_TRACK or the daily ping's environment opt-outs are set (NO_ANON_PING, a CI variable);
  *  - under the test sandbox (PLANNOTATOR_TEST_SANDBOX or NODE_ENV=test), unless PLANNOTATOR_LAUNCH_URL is a loopback
  *    http URL (tests only); outside it the variable is ignored (but `off`), so nothing can point real apps elsewhere;
  *  - it is not a release build (release CI's compiled mark, or a host's own word: Pi's and OpenCode's release.json).
@@ -46,7 +46,7 @@
  */
 import { accessSync, constants as fsConstants, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { loadConfig, parseTelemetryEnvOff, resolveUpdateCheck, saveConfig, saveConfigIf, type PlannotatorConfig } from "./config";
+import { doNotTrackSet, loadConfig, parseTelemetryEnvOff, resolveUpdateCheck, saveConfig, saveConfigIf, type PlannotatorConfig } from "./config";
 import { isMarkedReleaseBuild } from "./daily-ping";
 import { getPlannotatorDataDir } from "./data-dir";
 
@@ -245,7 +245,7 @@ export function launchSwitchEndpoint(env: NodeJS.ProcessEnv, release: boolean, u
   const override = env.PLANNOTATOR_LAUNCH_URL?.trim();
   if (override?.toLowerCase() === "off") return null;
   if (!updateCheck) return null;
-  if (parseTelemetryEnvOff(env)) return null;
+  if (doNotTrackSet(env) || parseTelemetryEnvOff(env)) return null;
   if (env.PLANNOTATOR_TEST_SANDBOX || env.NODE_ENV === "test") return loopbackUrl(override);
   return release ? LAUNCH_SWITCH_URL : null;
 }

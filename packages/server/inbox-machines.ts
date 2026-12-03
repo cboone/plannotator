@@ -1084,8 +1084,12 @@ export function createInboxMachines(context: InboxMachinesContext) {
     const surface = safeDecode(segments[0]!);
     if (!INBOX_FORK_BOARD && surface === "cards") return json({ error: "The Board is disabled in this build.", code: "board_off" }, 409);
     if (!INBOX_FORK_ROUTINES && surface === "scheduled") return json({ error: "Routines are disabled in this build.", code: "routines_off" }, 404);
-    if (!INBOX_FORK_CODE_REVIEW && safeDecode(route) === "ships" && req.method === "POST") {
-      return json({ error: "Ship is disabled in this build.", code: "code_review_off" }, 409);
+    if (!INBOX_FORK_CODE_REVIEW && req.method === "POST") {
+      const write = safeDecode(route);
+      if (write === "ships") return json({ error: "Ship is disabled in this build.", code: "code_review_off" }, 409);
+      if (write === "pulls/docket" || write === "pulls/reviewed") {
+        return json({ error: "Code review is disabled in this build.", code: "code_review_off" }, 409);
+      }
     }
     // Older linked Inboxes may still serve Run or Secret. Keep those routes out of this fork's forward.
     if (/^messages\/[^/]+\/(run|secret)$/.test(safeDecode(route))) {
