@@ -136,7 +136,7 @@ describe("a reply to a T3 Code thread", () => {
     expect(store.message(saved)).toMatchObject({ body: expect.stringContaining("Run the next ledger job.") });
     expect(store.message(saved)?.delivery).toBeFalsy();
     expect(store.message(claimed)?.delivery).toBeFalsy();
-    // Re-review finding 4: the lock leaves an old claim unreconciled, so only the unclaimed reply can be polled.
+    // The lock leaves an old claim unreconciled, so only the unclaimed reply can be polled.
     expect(await w.poll(THREAD)).toEqual([saved]);
     expect(claims.has(claimed, THREAD)).toBe(true);
   });
