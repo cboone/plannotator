@@ -42,14 +42,10 @@ jobs:
         run: >-
           git fetch --no-tags https://github.com/backnotprop/plannotator.git
           tag v0.28.8 tag v0.28.30
-      - name: Run full Bun suite
-        if: matrix.suite == 'full'
-        run: bun test
-      - name: Run gated DOM suite lane
-        if: matrix.suite != 'full'
+      - name: Validate fork skips and run test suite
         env:
-          LANE: ${{ matrix.suite }}
-        run: bun run scripts/ci-test-lane.ts "${LANE}"
+          SUITE: ${{ matrix.suite }}
+        run: bun .github/fork-ci/test-suite.ts "${SUITE}"
 
   typecheck:
     if: github.repository == 'cboone/plannotator'
