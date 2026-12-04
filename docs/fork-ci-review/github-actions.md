@@ -19,10 +19,10 @@ checklist to Bash `run:` blocks as well as to executable Bash scripts.
 - **Shell input**. Pass GitHub expression values through `env:` and quote
   their shell expansions. For multiline Bash steps, use `shell: bash` so the
   runner enables `-e -o pipefail`.
-- **Check coverage**. Verify that each matrix leg still runs its intended
-  command. Reject missing skip files before tests, retain fork-lock refusal
-  tests, and inspect every case in a proposed skip file for unlocked
-  behavior. Let failures in scheduled checks reach the workflow result.
+- **Check coverage**. Verify that the test job runs only the listed fork
+  tests, with happy-dom where needed. Reject missing files and require the
+  fork-lock refusal test before running any tests. Let failures in scheduled
+  checks reach the workflow result.
 - **Test isolation**. Keep browser launch and relay access disabled for the
   fork's test run. Use the isolated harness for local runs.
 
