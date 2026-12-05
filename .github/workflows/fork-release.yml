@@ -30,10 +30,15 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Record the checked-out commit
+      - name: Require a protected fork tag and record the checked-out commit
         id: source
         shell: bash
         run: |
+          # Match ruleset 28800286, including case and the ban on slashes in the tag name.
+          if [[ "${GITHUB_REF_NAME}" != v*-cboone.* || "${GITHUB_REF_NAME}" == */* ]]; then
+            echo "::error::${GITHUB_REF} is outside the fork release tags ruleset."
+            exit 1
+          fi
           commit="$(git rev-parse --verify HEAD)"
           printf 'commit=%s\n' "${commit}" >> "${GITHUB_OUTPUT}"
 
@@ -122,24 +127,6 @@ jobs:
               --header 'Accept: application/vnd.github+json' "$@"
           }
 
-          function verify_tag() {
-            local refs tagged_commit
-            refs="$(git ls-remote --exit-code "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" \
-              "${GITHUB_REF}" "${GITHUB_REF}^{}")" || {
-                echo "::error::Could not resolve ${GITHUB_REF} on the fork."
-                return 1
-              }
-            tagged_commit="$(awk -v ref="${GITHUB_REF}" '
-              $2 == ref { direct = $1 }
-              $2 == ref "^{}" { peeled = $1 }
-              END { print peeled ? peeled : direct }
-            ' <<< "${refs}")"
-            if [[ "${tagged_commit}" != "${BUILT_COMMIT}" || -z "${BUILT_COMMIT}" ]]; then
-              echo "::error::${GITHUB_REF} no longer points to built commit ${BUILT_COMMIT}."
-              return 1
-            fi
-          }
-
           binary=plannotator-darwin-arm64
           [[ "$(sha256sum "${binary}")" == "$(cat "${binary}.sha256")" ]]
           releases="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/releases"
@@ -158,12 +145,24 @@ jobs:
             echo "::error::A release or draft already exists for ${GITHUB_REF_NAME}."
             exit 1
           fi
-          verify_tag
+          # The ruleset keeps this tag fixed through publication.
+          refs="$(git ls-remote --exit-code "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" \
+            "${GITHUB_REF}" "${GITHUB_REF}^{}")"
+          tagged_commit="$(awk -v ref="${GITHUB_REF}" '
+            $2 == ref { direct = $1 }
+            $2 == ref "^{}" { peeled = $1 }
+            END { print peeled ? peeled : direct }
+          ' <<< "${refs}")"
+          if [[ -z "${BUILT_COMMIT}" || "${tagged_commit}" != "${BUILT_COMMIT}" ]]; then
+            echo "::error::${GITHUB_REF} does not point to built commit ${BUILT_COMMIT}."
+            exit 1
+          fi
 
           # Upload to the draft ID returned by creation. Only that draft is published.
-          draft="$(jq -n --arg tag "${GITHUB_REF_NAME}" --arg commit "${BUILT_COMMIT}" '{
-            tag_name: $tag, name: $tag, target_commitish: $commit, draft: true
-          }' | github_api --json @- "${releases}")"
+          source="$(jq -n --arg tag "${GITHUB_REF_NAME}" --arg commit "${BUILT_COMMIT}" \
+            '{tag_name: $tag, target_commitish: $commit}')"
+          draft="$(jq '. + {name: .tag_name, draft: true}' <<< "${source}" |
+            github_api --json @- "${releases}")"
           draft_id="$(jq -er '.id | numbers' <<< "${draft}")"
           echo "Created draft release ${draft_id} for ${GITHUB_REF_NAME}."
           uploads="https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/${draft_id}/assets"
@@ -171,6 +170,6 @@ jobs:
             github_api --header 'Content-Type: application/octet-stream' \
               --data-binary "@${asset}" "${uploads}?name=${asset}" >/dev/null
           done
-          verify_tag
-          github_api --request PATCH --json '{"draft":false,"make_latest":"legacy"}' "${releases}/${draft_id}" |
+          jq '. + {draft: false, make_latest: "legacy"}' <<< "${source}" |
+            github_api --request PATCH --json @- "${releases}/${draft_id}" |
             jq -er '.html_url'
