@@ -68,8 +68,23 @@ download_dir=$(mktemp -d) && (
 
 Use the same steps to update from a newer fork release.
 
+For the default macOS shell (zsh), add `~/.local/bin` to your `PATH` by
+adding this line to `~/.zshrc`. Open a new terminal to use `plannotator`
+by name.
+
+```zsh
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+If you download the binary in a browser and Gatekeeper blocks it
+because Apple cannot verify the developer, check its SHA-256 against the
+checksum from the same fork release first. After it matches, open
+**System Settings → Privacy & Security**, click **Open Anyway**, and
+confirm. See [Apple's Gatekeeper instructions][gatekeeper].
+
 [upstream-plannotator]: https://github.com/backnotprop/plannotator
 [fork-release]: https://github.com/cboone/plannotator/releases/latest
+[gatekeeper]: https://support.apple.com/en-us/102445
 
 ## Upstream overview
 
