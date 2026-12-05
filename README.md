@@ -37,6 +37,42 @@
 
 # Plannotator
 
+## About this fork
+
+This fork of [Plannotator][upstream-plannotator] is for colleagues who use
+the Inbox for questions, plans, and feedback with fewer agent controls.
+The fork removes Run, Secret, and comments on rendered HTML in the Inbox.
+It also disables Inbox Board, Routines, Code review, Ship, and agent launch.
+
+### Install on an Apple silicon Mac
+
+These commands download the binary and its checksum from the same
+[latest fork release][fork-release], check the SHA-256, install the
+verified binary, and print its version.
+
+```bash
+releases=https://github.com/cboone/plannotator/releases
+release_page=$(curl -fsSL -o /dev/null -w '%{url_effective}' \
+  "$releases/latest") &&
+release_url="$releases/download/${release_page##*/}" &&
+download_dir=$(mktemp -d) && (
+  cd "$download_dir" &&
+  curl -fLO "$release_url/plannotator-darwin-arm64" &&
+  curl -fLO "$release_url/plannotator-darwin-arm64.sha256" &&
+  shasum -a 256 -c plannotator-darwin-arm64.sha256 &&
+  mkdir -p "$HOME/.local/bin" &&
+  install -m 755 plannotator-darwin-arm64 "$HOME/.local/bin/plannotator" &&
+  "$HOME/.local/bin/plannotator" --version
+)
+```
+
+Use the same steps to update from a newer fork release.
+
+[upstream-plannotator]: https://github.com/backnotprop/plannotator
+[fork-release]: https://github.com/cboone/plannotator/releases/latest
+
+## Upstream overview
+
 **⭐️ NEW:** [Plannotator Inbox](https://plannotator.ai/inbox/) is the missing review layer between you and multi-agent work. It surfaces decisions, prototypes, variations, plans, and everything you need to stay in the loop. Works with all coding agents and personal assistants.
 
 Plannotator is a local, browser-based review surface for AI coding agents: Claude Code, Codex, Copilot CLI, Gemini CLI, OpenCode, Kiro, Droid, Amp, DeepSeek Harness, and Pi. Plannotator Inbox also works with personal assistants (Grok Bot, Muse, Hermes, OpenClaw).
@@ -224,6 +260,8 @@ Small shares live in the link itself. Large ones are encrypted before upload and
 ---
 
 ## Install
+
+For the fork, follow [Install on an Apple silicon Mac](#install-on-an-apple-silicon-mac).
 
 One installer covers almost every agent. It installs the `plannotator` binary, auto-detects your installed agents, and configures hooks, skills, and slash commands for each:
 
