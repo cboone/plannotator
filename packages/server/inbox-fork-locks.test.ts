@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { shipMessage, type InboxShip } from "@plannotator/core/inbox-pull-handoff";
 import { INBOX_FORK_CODE_REVIEW } from "@plannotator/core/inbox-types";
 import { runInboxCapabilityCommand } from "../../apps/hook/server/inbox-capability-command";
+import { runInboxCoordinatorCommand } from "../../apps/hook/server/inbox-coordinator-command";
 import { runInboxReviewCommand } from "../../apps/hook/server/inbox-review-command";
 import { startInboxServer, type InboxServer, type InboxServerOptions } from "./inbox";
 import { createInboxShipStore } from "./inbox-ship-store";
@@ -154,6 +155,24 @@ test("the Reviews-only CLI refuses before inspecting, saving or starting an Inbo
   expect(errors).toEqual([expect.stringContaining("code_review_off")]);
 });
 
+test("Coordinator cannot enable agent launches through settings, routes or CLI", async () => {
+  const w = await world({ experimental: { coordinator: true } });
+  const settings = await (await w.get("/api/inbox/settings")).json();
+  expect(settings.experimental).not.toHaveProperty("coordinator");
+  const save = await w.post("/api/inbox/settings", { experimental: { coordinator: true } });
+  expect(await save.json()).toMatchObject({ code: "launch_off" });
+  for (const path of ["/api/inbox/coordinators", "/api/inbox/coordinator"]) {
+    expect((await w.get(path)).status).toBe(404);
+  }
+  const errors: string[] = [];
+  const unexpected = async () => { throw new Error("Coordinator reached the Inbox"); };
+  expect(await runInboxCoordinatorCommand(["--help"], {
+    env: {}, coordinatorOn: () => true, runningInbox: unexpected, ensureRunning: unexpected,
+    out: unexpected, err: (line) => errors.push(line),
+  })).toBe(1);
+  expect(errors).toEqual([expect.stringContaining("launch_off")]);
+});
+
 test("all four settings read off even when saved on, and launch entry points refuse", async () => {
   const fake = fakeLaunchHost({ adopts: true });
   const w = await world({ inboxBoard: true, inboxCodeReview: true, inboxScheduledThreads: true, inboxLaunch: { enabled: true } }, {
@@ -173,6 +192,7 @@ test("all four settings read off even when saved on, and launch entry points ref
   }).message;
   const saved = w.server.store.sendReply(asked.id, { words: "The ledger job.", idempotency_key: "saved" }).reply;
   const to = { launch: { agent: FAKE, project_id: project.id } };
+  const vibe = { launch: { agent: "mistral-vibe", project_id: project.id } };
   for (const [path, body, code] of [
     ["/api/inbox/launch/settings", { enabled: true }, "launch_off"],
     ["/api/inbox/launch/settings", { full_permissions: true }, "launch_off"],
@@ -180,6 +200,7 @@ test("all four settings read off even when saved on, and launch entry points ref
     ["/api/inbox/pulls/docket", {}, "code_review_off"],
     ["/api/inbox/pulls/reviewed", {}, "code_review_off"],
     ["/api/inbox/messages", { to, body: "New session.", idempotency_key: "compose" }, "launch_off"],
+    ["/api/inbox/messages", { to: vibe, body: "New session.", idempotency_key: "vibe" }, "launch_off"],
     [`/api/inbox/messages/${asked.id}/reply`, { to, words: "New session.", idempotency_key: "reply" }, "launch_off"],
     [`/api/inbox/messages/${saved.id}/resume`, {}, "launch_off"],
     ["/api/inbox/pulls/risk", { make_now: true }, "code_review_off"],

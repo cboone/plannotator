@@ -30,7 +30,7 @@ function fixtureEnv(root: string): NodeJS.ProcessEnv {
   };
 }
 
-for (const mode of ["automatic", "manual", "detached", "foreground", "prepare", "prepare-command", "cli", "cli-check", "advert-active", "advert-auto", "advert-release", "hint", "route", "inbox", "inbox-ready", "inbox-settings"]) {
+for (const mode of ["automatic", "manual", "detached", "foreground", "windows-host", "prepare", "prepare-command", "cli", "cli-check", "advert-active", "advert-auto", "advert-release", "hint", "route", "inbox", "inbox-ready", "inbox-settings"]) {
   test(`compiled installer prohibition: ${mode}`, async () => {
     const dataDir = mkdtempSync(join(scratch, `${mode}-`));
     const child = Bun.spawn([process.execPath, entry, mode], {
