@@ -33,7 +33,6 @@ test("Inbox routes and MCP cannot start Run or save or read Secret", async () =>
     dataDir,
     binaryPath: null,
     phones: true,
-    codeReview: true,
     openInLauncher: {
       platform: "mac",
       apps: () => [],
@@ -116,13 +115,20 @@ test("Inbox routes and MCP cannot start Run or save or read Secret", async () =>
   writeFileSync(join(root, "ordinary.txt"), "ordinary file");
   const scope = { thread: sent.thread_id, message: sent.message_id };
   const ordinary = new URLSearchParams({ ...scope, path: "ordinary.txt" });
+  const view = await fetch(`${origin}/api/inbox/open-in/file/view?${ordinary}`);
+  expect(await view.json()).toMatchObject({ found: true, contents: "ordinary file" });
   const hover = await fetch(`${origin}/api/inbox/open-in/file/code?${ordinary}`);
-  expect(await hover.json()).toMatchObject({ found: true, contents: "ordinary file" });
-  for (const endpoint of ["code", "view", "raw"]) {
-    const query = new URLSearchParams({ thread: sent.thread_id, message: sent.message_id, path: "data/inbox/secrets/old-item.txt" });
-    const response = await fetch(`${origin}/api/inbox/open-in/file/${endpoint}?${query}`);
-    expect(await response.text()).not.toContain(VALUE);
-  }
+  expect(hover.status).toBe(409);
+  expect(await hover.json()).toMatchObject({ code: "code_review_off" });
+
+  const legacy = new URLSearchParams({ ...scope, path: "data/inbox/secrets/old-item.txt" });
+  const legacyView = await fetch(`${origin}/api/inbox/open-in/file/view?${legacy}`);
+  const legacyFile = await legacyView.json();
+  expect(legacyFile).toMatchObject({ found: false, reason: "refused" });
+  expect(JSON.stringify(legacyFile)).not.toContain(VALUE);
+  const legacyRaw = await fetch(`${origin}/api/inbox/open-in/file/raw?${legacy}`);
+  expect(legacyRaw.status).toBe(404);
+  expect(await legacyRaw.text()).not.toContain(VALUE);
   expect(existsSync(marker)).toBe(false);
   expect(readFileSync(saved, "utf8")).toBe(VALUE);
 });
