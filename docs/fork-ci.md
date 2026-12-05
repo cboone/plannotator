@@ -27,6 +27,11 @@ register it there too.
 - Review the fork test list against the synced tree and upstream history.
   Update moved paths, remove stale entries, and keep fork-lock refusal coverage
   in CI.
+- When Gitleaks flags upstream code, check each finding with values redacted.
+  A plainly fake test value, such as a made-up key beside `example.test` URLs,
+  goes into `.gitleaksignore` by its exact fingerprint, with a dated
+  disposition comment, and the sync's merge report lists it. Bring every other
+  finding to Chris (he/him) before the sync merges. Never allowlist by pattern.
 
 For local review, name `docs/fork-ci.md` in the task and follow the checklists
 for the changed files. [Bash](fork-ci-review/bash.md),

@@ -1,0 +1,9 @@
+# Fork-only gitleaks ignores: each line is one reviewed finding's fingerprint
+# (commit:file:rule:line). Upstream syncs don't touch this file.
+
+# Disposition: upstream test fixtures, not credentials; reviewed 2026-12-05.
+# A question's answer key sent in a test request to check that a wrong key is refused.
+b31639b13680236d5b3b9557e5b432093f525c37:packages/server/inbox-reveal.test.ts:generic-api-key:505
+# A made-up agent key, k-0123456789, beside hooks.example.test URLs.
+5aedebda54ddc0fb69f3eab379e8dbfeb8e21e51:packages/server/inbox-swarm-host-wakes.test.ts:generic-api-key:127
+fbcd2804fe8ecb69fce0dbf04018c26277e6b76f:packages/server/inbox-swarm-host-wakes.test.ts:generic-api-key:100
