@@ -4,7 +4,8 @@ import type { ImageResolver } from '@plannotator/ui/components/ImageResolverCont
 import { getImageSrc } from '@plannotator/ui/components/ImageThumbnail';
 import type { InboxInlineImage } from '@plannotator/core/inbox-types';
 import { inboxInlineMediaKind } from '@plannotator/core/inbox-inline-media';
-import { inboxMessageImageBase, inlineImageRefFromSrc, syncMessageImages, toggleMessageImage, MESSAGE_IMAGE_WIDTH, drawnImageUrl } from '../../images';
+import { isInboxCloudAuthor } from '@plannotator/core/inbox-cloud';
+import { CLOUD_MEDIA_NOT_SENT, cloudMediaNotSent, inboxMessageImageBase, inlineImageRefFromSrc, syncMessageImages, toggleMessageImage, MESSAGE_IMAGE_WIDTH, drawnImageUrl } from '../../images';
 import type { RefObject } from 'react';
 import type { MessageBodyProps } from './types';
 import type { OpenFileRefRef } from './useFileRefs';
@@ -35,9 +36,16 @@ export function useBodyImages({
   // still opens the original in the viewer.
   const widthsKey = (message.inline_images ?? []).map((image) => `${image.width ?? ''}:${image.ref}`).join('\n');
   const widths = useMemo(() => new Map((message.inline_images ?? []).map((image) => [image.ref, image.width] as const)), [widthsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A cloud agent's message names media it did not send: nothing is read for it, so no `<img>` asks for it.
+  const sentKey = (message.inline_images ?? []).map((image) => image.ref).join('\n');
+  const notSent = useMemo(() => {
+    const kept = { author: message.author, inline_images: message.inline_images };
+    return (src: string) => cloudMediaNotSent(kept, src);
+  }, [isInboxCloudAuthor(message.author), sentKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const resolveImage = useCallback<ImageResolver>(
     (src) => {
       if (/^(https?:|data:|blob:)/i.test(src)) return { kind: 'src', src };
+      if (notSent(src)) return CLOUD_MEDIA_NOT_SENT;
       const url = getImageSrc(src, imageBaseDir);
       const media = inboxInlineMediaKind(src);
       if (media) return { kind: 'src', src: url, media };
@@ -45,7 +53,7 @@ export function useBodyImages({
       const drawn = drawnImageUrl(url, width, MESSAGE_IMAGE_WIDTH);
       return drawn === url ? { kind: 'src', src: url } : { kind: 'src', src: drawn, width };
     },
-    [imageBaseDir, widths],
+    [imageBaseDir, widths, notSent],
   );
   // Images the body shows open in the thread's one viewer (approval "inbox-image-viewer"): a
   // click, or Enter / Space on one (every image the window loads from the message is a button).

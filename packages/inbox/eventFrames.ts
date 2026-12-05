@@ -7,6 +7,7 @@ import { readHello, type RestartHello } from './sessionAdopt';
 import { scheduledFrame, scheduledMachineFrame } from './scheduled/store';
 import { observePinReceipts } from './outboxReceipt';
 import { shipEvents } from './data/shipEvents';
+import { coordinatorEvents } from './coordinator/coordinatorEvents';
 import { gridHeard } from './grid/gridOn';
 import { experimentalOfFrame } from './capabilities';
 import { settingsHeard } from './data/settingsTurn';
@@ -26,7 +27,7 @@ export interface InboxEventWindow {
   origin: string;
 }
 
-export const INBOX_EVENT_FRAMES = ['hello', 'record', 'status', 'reach', 'deliveries', 'drafts', 'ask', 'pins', 'pulls-hidden', 'priority', 'artifact-pins', 'tags', 'show', 'snoozes', 'thread-pulls', 'runs', 'ships', 'rows', 'sound', 'sidebar', 'show-archived', 'agent-faces', 'reactions', 'capabilities', 'tailscale', 'machine', 'machines', 'cards', 'outbox', 'grid-seen', 'canvas', 'canvas-job', 'heartbeat'] as const;
+export const INBOX_EVENT_FRAMES = ['hello', 'record', 'status', 'reach', 'deliveries', 'drafts', 'ask', 'pins', 'pulls-hidden', 'priority', 'artifact-pins', 'tags', 'show', 'snoozes', 'thread-pulls', 'runs', 'ships', 'coordinators', 'rows', 'sound', 'sidebar', 'show-archived', 'agent-faces', 'reactions', 'capabilities', 'tailscale', 'machine', 'machines', 'cards', 'outbox', 'grid-seen', 'canvas', 'canvas-job', 'heartbeat'] as const;
 export type InboxEventFrameName = (typeof INBOX_EVENT_FRAMES)[number];
 export interface InboxEventFrame {
   name: InboxEventFrameName;
@@ -156,6 +157,10 @@ export function dispatchInboxFrame(frame: InboxEventFrame, handlers: InboxEventH
       // A ship here changed: the Reviews rows read the ships again (data/ships.ts).
       shipEvents.emit();
       return;
+    case 'coordinators':
+      // The `coordinator` switch's record changed: it is read again (coordinator/coordinatorStore.ts).
+      coordinatorEvents.emit();
+      return;
     case 'thread-pulls':
       try {
         const data = JSON.parse(frame.data) as { thread_ids?: unknown };
@@ -211,6 +216,7 @@ export function dispatchInboxFrame(frame: InboxEventFrame, handlers: InboxEventH
     case 'capabilities':
       try {
         const data = JSON.parse(frame.data) as { board?: { on?: unknown }; decision_mode?: { on?: unknown }; steps?: { on?: unknown }; bro?: { on?: unknown }; float_drafts?: { on?: unknown }; mark_read_warning?: { on?: unknown }; split_view?: { on?: unknown }; thread_ticks?: { on?: unknown }; code_review?: { on?: unknown }; full_inbox?: { on?: unknown; chosen?: unknown }; system?: { on?: unknown }; chapter_diagrams?: { on?: unknown }; scheduled_threads?: { on?: unknown }; plans?: { on?: unknown }; experimental?: unknown; canvas?: { on?: unknown } };
+        // The `coordinator` switch rides in `experimental`: the settings take it, and the store reads (or not) from there.
         const experimental = experimentalOfFrame(data.experimental);
         settingsHeard(data && typeof data === 'object' ? Object.keys(data) : []);
         handlers.onCapabilities?.({

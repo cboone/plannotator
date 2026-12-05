@@ -67,6 +67,10 @@ switch (mode) {
   case "foreground":
     await assert.rejects(updates.runInstallerForeground(launch, unexpected), /Installer updates are disabled/);
     break;
+  case "windows-host":
+    Object.defineProperty(process, "platform", { value: "win32" });
+    assert.equal(await updates.runUpdateHost({ PLANNOTATOR_UPDATE_HANDOFF: "fixture" }), 2);
+    break;
   case "prepare":
     assert.deepEqual(await prepare.prepareUpdate({
       version: launch.version, platform: "darwin", fetchImpl: unexpected,
