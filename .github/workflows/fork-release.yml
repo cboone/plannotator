@@ -1,0 +1,68 @@
+name: Fork Release
+
+# Fork CI and Fork Release are the two allowed workflows in this fork.
+on:
+  push:
+    tags:
+      - 'v*-cboone.*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-release-${{ github.ref }}
+
+jobs:
+  release:
+    # Manual dispatch must select an existing fork tag.
+    if: >-
+      github.repository == 'cboone/plannotator' && github.ref_type == 'tag' &&
+      startsWith(github.ref_name, 'v') && contains(github.ref_name, '-cboone.')
+    runs-on: macos-15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      - name: Require a matching fork tag and release version
+        run: node scripts/check-release-version.mjs --tag "$GITHUB_REF_NAME"
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+          no-cache: true
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build the apps
+        shell: bash
+        run: |
+          bun run build:review
+          bun run build:hook
+          bun run build:opencode
+
+      - name: Compile and checksum the macOS arm64 binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          bun build apps/hook/server/index.ts --compile --no-compile-autoload-bunfig \
+            --target=bun-darwin-arm64 --define "__CLI_VERSION__=\"${version}\"" \
+            --define __PLANNOTATOR_RELEASE__=true \
+            --define __PLANNOTATOR_DISABLE_INSTALLER_UPDATES__=true \
+            --outfile plannotator-darwin-arm64
+          shasum -a 256 plannotator-darwin-arm64 > plannotator-darwin-arm64.sha256
+
+      - name: Publish the fork release
+        uses: softprops/action-gh-release@718ea10b132b3b2eba29c1007bb80653f286566b # v3.0.1
+        with:
+          files: |
+            plannotator-darwin-arm64
+            plannotator-darwin-arm64.sha256
+          fail_on_unmatched_files: true
+          prerelease: false
+          make_latest: legacy
