@@ -19,8 +19,8 @@ register it there too.
 
 ## Upstream sync review
 
-- Confirm in the fork's Actions workflow list that Fork CI is the only active
-  workflow. Keep Dependabot and Renovate off.
+- Confirm in the fork's Actions workflow list that Fork CI and Fork release
+  are the only active workflows. Keep Dependabot and Renovate off.
 - Compare the action SHAs and Bun version in `.github/workflows/fork-ci.yml`
   with the synced upstream test and security workflows. Match the Gitleaks
   version and archive SHA-256 to upstream's security workflow.
