@@ -14,21 +14,39 @@ concurrency:
   group: fork-release-${{ github.ref }}
 
 jobs:
-  release:
+  build:
     # Manual dispatch must select an existing fork tag.
     if: >-
       github.repository == 'cboone/plannotator' && github.ref_type == 'tag' &&
       startsWith(github.ref_name, 'v') && contains(github.ref_name, '-cboone.')
     runs-on: macos-15
     permissions:
-      contents: write
+      contents: read
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           persist-credentials: false
 
+      - name: Record the checked-out commit
+        id: source
+        shell: bash
+        run: |
+          commit="$(git rev-parse --verify HEAD)"
+          printf 'commit=%s\n' "${commit}" >> "${GITHUB_OUTPUT}"
+
       - name: Require a matching fork tag and release version
         run: node scripts/check-release-version.mjs --tag "$GITHUB_REF_NAME"
+
+      - name: Install checksummed Bun
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "${RUNNER_OS}/${RUNNER_ARCH}" == macOS/ARM64 ]]
+          bash scripts/ci-install-bun.sh 1.4.4
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -37,6 +55,19 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
+
+      # The fork uses the viewer already deployed by upstream v0.29.10.
+      - name: Pin the published upstream guide viewer
+        shell: bash
+        run: |
+          archive="${RUNNER_TEMP}/pi-extension-0.29.10.tgz"
+          curl --fail --silent --show-error --location --retry 3 --output "${archive}" \
+            https://registry.npmjs.org/@plannotator/pi-extension/-/pi-extension-0.29.10.tgz
+          sha512=d07dff69105aa59f34d6a359770fc4837792ea1936ae48526a7c765bbf085da159c9
+          sha512+=2fd41fedabfb3ee4ab22af95344abae19e3378c8930ed98a1f3a42a76809
+          printf '%s  %s\n' "${sha512}" "${archive}" | shasum -a 512 -c
+          tar -xOzf "${archive}" package/generated/guide-viewer-manifest.ts \
+            > packages/core/guide-viewer-manifest.ts
 
       - name: Build the apps
         shell: bash
@@ -57,12 +88,89 @@ jobs:
             --outfile plannotator-darwin-arm64
           shasum -a 256 plannotator-darwin-arm64 > plannotator-darwin-arm64.sha256
 
-      - name: Publish the fork release
-        uses: softprops/action-gh-release@718ea10b132b3b2eba29c1007bb80653f286566b # v3.0.1
+      - name: Upload the binary and checksum
+        id: upload
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          files: |
+          name: fork-macos-arm64-${{ github.run_attempt }}
+          path: |
             plannotator-darwin-arm64
             plannotator-darwin-arm64.sha256
-          fail_on_unmatched_files: true
-          prerelease: false
-          make_latest: legacy
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download the build artifact
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+
+      - name: Publish a new release for the built tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILT_COMMIT: ${{ needs.build.outputs.commit }}
+        run: |
+          function github_api() {
+            curl --config <(printf 'header = "Authorization: Bearer %s"\n' "${GH_TOKEN}") \
+              --fail-with-body --silent --show-error \
+              --header 'Accept: application/vnd.github+json' "$@"
+          }
+
+          function verify_tag() {
+            local refs tagged_commit
+            refs="$(git ls-remote --exit-code "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" \
+              "${GITHUB_REF}" "${GITHUB_REF}^{}")" || {
+                echo "::error::Could not resolve ${GITHUB_REF} on the fork."
+                return 1
+              }
+            tagged_commit="$(awk -v ref="${GITHUB_REF}" '
+              $2 == ref { direct = $1 }
+              $2 == ref "^{}" { peeled = $1 }
+              END { print peeled ? peeled : direct }
+            ' <<< "${refs}")"
+            if [[ "${tagged_commit}" != "${BUILT_COMMIT}" || -z "${BUILT_COMMIT}" ]]; then
+              echo "::error::${GITHUB_REF} no longer points to built commit ${BUILT_COMMIT}."
+              return 1
+            fi
+          }
+
+          binary=plannotator-darwin-arm64
+          [[ "$(sha256sum "${binary}")" == "$(cat "${binary}.sha256")" ]]
+          releases="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/releases"
+          # A tag lookup must include drafts so a rerun also stops after a partial upload.
+          lookup="$(jq -n --arg tag "${GITHUB_REF_NAME}" '{
+            query: "query($tag: String!) { repository(owner: \"cboone\", name: \"plannotator\") {
+              release(tagName: $tag) { id }
+            } }",
+            variables: {tag: $tag}
+          }' | github_api --json @- "${GITHUB_GRAPHQL_URL}")"
+          if ! jq -e '(.errors | not) and (.data.repository | has("release"))' <<< "${lookup}" >/dev/null; then
+            echo "::error::Could not check for an existing release of ${GITHUB_REF_NAME}."
+            exit 1
+          fi
+          if jq -e '.data.repository.release != null' <<< "${lookup}" >/dev/null; then
+            echo "::error::A release or draft already exists for ${GITHUB_REF_NAME}."
+            exit 1
+          fi
+          verify_tag
+
+          # Upload to the draft ID returned by creation. Only that draft is published.
+          draft="$(jq -n --arg tag "${GITHUB_REF_NAME}" --arg commit "${BUILT_COMMIT}" '{
+            tag_name: $tag, name: $tag, target_commitish: $commit, draft: true
+          }' | github_api --json @- "${releases}")"
+          draft_id="$(jq -er '.id | numbers' <<< "${draft}")"
+          echo "Created draft release ${draft_id} for ${GITHUB_REF_NAME}."
+          uploads="https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/${draft_id}/assets"
+          for asset in "${binary}" "${binary}.sha256"; do
+            github_api --header 'Content-Type: application/octet-stream' \
+              --data-binary "@${asset}" "${uploads}?name=${asset}" >/dev/null
+          done
+          verify_tag
+          github_api --request PATCH --json '{"draft":false,"make_latest":"legacy"}' "${releases}/${draft_id}" |
+            jq -er '.html_url'
