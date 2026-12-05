@@ -181,8 +181,8 @@ test("framing grants the host page nothing: its own writes and reads are refused
       body: JSON.stringify({ html: "<p>from the host</p>" }),
     });
     expect([origin, write.status, ((await write.json()) as Json).code]).toEqual([origin, 403, "cross_origin"]);
-    const cards = await fetch(`${base(inbox)}/api/inbox/cards`, { headers: { Origin: origin, "Sec-Fetch-Site": site } });
-    expect([origin, cards.status]).toEqual([origin, 403]);
+    const file = await fetch(`${base(inbox)}/api/inbox/open-in/file/view`, { headers: { Origin: origin, "Sec-Fetch-Site": site } });
+    expect([origin, file.status, ((await file.json()) as Json).code]).toEqual([origin, 403, "cross_origin"]);
     const tour = await fetch(`${base(inbox)}/api/inbox/tour/fixture.json`, { headers: { "Sec-Fetch-Site": site } });
     expect([origin, tour.status]).toEqual([origin, 403]);
   }
