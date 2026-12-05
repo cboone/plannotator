@@ -126,7 +126,15 @@ test("Inbox routes and MCP cannot start Run or save or read Secret", async () =>
   const legacyFile = await legacyView.json();
   expect(legacyFile).toMatchObject({ found: false, reason: "refused" });
   expect(JSON.stringify(legacyFile)).not.toContain(VALUE);
-  const legacyRaw = await fetch(`${origin}/api/inbox/open-in/file/raw?${legacy}`);
+  const image = `<svg xmlns="http://www.w3.org/2000/svg"><title>${VALUE}</title></svg>`;
+  writeFileSync(join(root, "ordinary.svg"), image);
+  writeFileSync(join(vault, "old-item.svg"), image);
+  const ordinaryImage = new URLSearchParams({ ...scope, path: "ordinary.svg" });
+  const ordinaryRaw = await fetch(`${origin}/api/inbox/open-in/file/raw?${ordinaryImage}`);
+  expect(ordinaryRaw.status).toBe(200);
+  expect(await ordinaryRaw.text()).toBe(image);
+  const legacyImage = new URLSearchParams({ ...scope, path: "data/inbox/secrets/old-item.svg" });
+  const legacyRaw = await fetch(`${origin}/api/inbox/open-in/file/raw?${legacyImage}`);
   expect(legacyRaw.status).toBe(404);
   expect(await legacyRaw.text()).not.toContain(VALUE);
   expect(existsSync(marker)).toBe(false);
