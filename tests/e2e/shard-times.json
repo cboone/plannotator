@@ -144,6 +144,7 @@
   "inbox-message-links.spec.ts": 5,
   "inbox-mobile-fixes.spec.ts": 53,
   "inbox-mobile-floating-box.spec.ts": 104,
+  "inbox-mobile-scroll-swipe-webkit.spec.ts": 8,
   "inbox-mobile.spec.ts": 77,
   "inbox-native-diagram.spec.ts": 15,
   "inbox-network-held.spec.ts": 37,

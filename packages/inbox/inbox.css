@@ -3976,6 +3976,10 @@ button.ib-vtime:hover { background: color-mix(in oklch, var(--primary) 22%, tran
   .pn-inbox button.ib-phsubj-t { min-height: 44px; }
   .ib-phead h2.ib-phsubj:not([data-open]) .ib-phsubj-t { line-height: 44px; }
   .pn-inbox .ib-iconbtn { width: 44px; height: 44px; }
+  .pn-inbox .ib-scroll-top { flex: none; }
+  @media (hover: hover) and (pointer: fine) {
+    .pn-inbox .ib-scroll-top { display: none; }
+  }
   .pn-inbox .ib-ptool { min-width: 44px; height: 44px; justify-content: center; }
   .ib-ptool-l { display: none; }
   .ib-pbody { padding: 16px 16px 24px; }

@@ -62,7 +62,8 @@ import { useListPreview, rowAgent, slotSession, cardOf, SnoozedUntil, RowTime, L
 import { ArchivedGroup } from './ArchivedGroup';
 import type { ArchivedGroupHost } from '../data/actions/archivedGroup';
 import { useShowArchived } from '../showArchived';
-import { revealListRows, usePhoneRowMount } from './phoneRowMount';
+import { revealListRows, scrollListTo, usePhoneRowMount } from './phoneRowMount';
+import { ScrollTopButton } from './ScrollTopButton';
 
 export { rowAgent, titleOf } from './rowParts';
 
@@ -1049,6 +1050,9 @@ export function InboxList(props: InboxListProps) {
         )}
         {/* The button's description, outside the h1 so the heading reads only the name. */}
         {props.onRefresh && <span id={refreshHintId} hidden>Refresh the list</span>}
+        {props.phone && columnId === 'ib-list' && (
+          <ScrollTopButton onClick={() => { if (bodyRef.current) scrollListTo(bodyRef.current, 0); }} />
+        )}
         {/* The filter: the funnel alone, at every width (listFilter.ts). */}
         {props.listFilter && <ListFilterButton source={props.listFilter} phone={isMobile} />}
         {/* Search shows where New message does: a phone always, a wider window only while the main sidebar (which holds its own Search) is closed. */}

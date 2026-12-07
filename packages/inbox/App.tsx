@@ -289,6 +289,7 @@ import { pageOffersUpdates, pageOffersWhatsNew, sidebarUpdateNotice, updateForPa
 import { actedSince, inputMark, lastInput } from './lastInput';
 import { placeFocusAfterTraverse } from './app/traverseFocus';
 import { askArrivalFocus, listStep } from './threadStep';
+import { useThreadSwipe } from './threadSwipe';
 import { LIST_STOPS, listKeyTarget } from './listKeys';
 import { emitAskChange } from './ask/askEvents';
 import { useInboxAsk } from './ask/useInboxAsk';
@@ -4552,6 +4553,17 @@ function Inbox() {
   // A link into a thread in Reviews waits for the rows: drawn before them, the whole thread would show and then fold.
   const reviewRowsPending = !!route.reviews && ((settings === null && !settingsReadFailed) || (pullsShown && !pulls.reviews && !pulls.error));
   const threadReady = !!thread && thread.thread_id === route.thread && !reviewRowsPending;
+  const swipeThread = useThreadSwipe(
+    phone && threadReady && route.page === 'inbox' && !fileOpen && !fromCard &&
+      !route.reviews && !route.guide && !route.artifacts ? route.thread : null,
+    (direction) => {
+      const body = listBody(rootRef.current);
+      if (!body || !route.thread) return;
+      const slot = openSlot.current?.thread === route.thread ? openSlot.current.order : [];
+      const step = listStep(body, route.thread, direction, slot);
+      if (step && 'to' in step) openRow({ thread_id: step.to });
+    },
+  );
   const view =
     route.page === 'inbox'
       ? fileOpen
@@ -5609,7 +5621,7 @@ function Inbox() {
           )
         }
       >
-        <main className="ib-main">
+        <main className="ib-main" {...swipeThread}>
           {main}
         </main>
       </SidebarShell>
