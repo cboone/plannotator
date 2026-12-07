@@ -3874,6 +3874,14 @@ button.ib-vtime:hover { background: color-mix(in oklch, var(--primary) 22%, tran
   /* the list: a compact header, sticky section bands, mail rows */
   .ib-lhead { height: calc(52px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 12px 0 max(4px, var(--ib-controls-left, 0px)); gap: 4px; border-bottom: 1px solid var(--ib-hair); }
   .ib-lhead h1 { font-size: var(--ib-fs-22, 22px); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* iOS 27 blurs the top of a home-screen web app unless an opaque sticky or fixed box meets the top edge
+     (WebKit's fixed container edges), so every screen's top bar is one. */
+  :is(.ib-lhead, .ib-phead, .ib-vhead, .ib-dh, .ib-shead, .ib-plist-h, .ib-sphead, .ib-bhead, .ib-pr-bar, .ib-crdp-top, .ib-sysfull-top) { position: sticky; top: 0; z-index: 3; background-color: var(--card); }
+  .ib-sframe .ib-plist-h { margin-inline: -16px; padding-inline: 16px; }
+  .ib-sframe .ib-sphead { margin-inline: -16px; padding-inline: 10px; }
+  /* Settings' header holds the notch gap itself (not .ib-sframe-in), so it is the top edge at rest and its title
+     stays below the status bar once it sticks. The 52 px row sits where it did. */
+  .ib-sframe :is(.ib-plist-h, .ib-sphead) { min-height: calc(52px + env(safe-area-inset-top)); padding-top: env(safe-area-inset-top); }
   .pn-inbox .ib-sb-trigger { width: 44px; height: 44px; }
   .ib-listcol:not(.st-list, .ib-prlist) > .ib-lhead > .ib-sb-trigger:first-child { margin-left: 0; }
   .ib-sb-trigger-dot { top: 11px; right: 11px; }
@@ -4182,7 +4190,7 @@ button.ib-vtime:hover { background: color-mix(in oklch, var(--primary) 22%, tran
   .ib-stbl td.ib-a { width: auto; padding-left: 8px; }
   .pn-inbox .ib-del-l { min-height: 44px; }
   /* Settings on a phone (design of record inbox-settings-tabs, shots 30 to 34): one section at a time. */
-  .ib-sframe-in { padding: env(safe-area-inset-top) 16px calc(32px + env(safe-area-inset-bottom)); }
+  .ib-sframe-in { padding: 0 16px calc(32px + env(safe-area-inset-bottom)); }
   .ib-scols { display: block; }
   .ib-spg { max-width: none; }
   .ib-spg > h1 { font-size: var(--ib-fs-24, 24px); margin-top: 4px; }
@@ -4711,6 +4719,7 @@ label.ib-anote-r:hover { background: color-mix(in oklch, var(--muted) 40%, trans
 @media (max-width: 767px), (max-height: 500px) and (max-width: 1023px) and (pointer: coarse) {
   /* A table in a message keeps whole words in its cells and scrolls sideways (TableBlock) rather than standing
      one letter per line: the phone's "break anywhere" stops at the table. */
+  .ib-body :is(th, td) { min-width: 6em; }
   .ib-body :is(th, td), .ib-body :is(th, td) :not(pre) > code { overflow-wrap: break-word; word-break: normal; }
   /* "↓ N new" is laid over the middle of the foot's row (Thread.tsx): never over a sender's row, and the foot keeps its height. */
   .ib-pfoot .ib-acts:has(> .ib-npill-wrap) { position: relative; }
@@ -5054,6 +5063,10 @@ dialog.ib-cp::backdrop { background: oklch(0 0 0 / 0.45); }
 /* To is one line at every width: the mark, the agent's name and the chevron never shrink; the detail takes the rest. */
 .ib-cp-tobtn b, .ib-cp-tobtn s { flex: none; white-space: nowrap; }
 .ib-cp-tobtn b { font-weight: 650; }
+/* A session's name in To (name first, compose/sessionNames.tsx) can be long: the project gives way first, then the
+   name is cut with "…" (whole in its Tip), so To stays one line. */
+.ib-cp-tobtn > b[data-compose-to-name] { flex: 0 1 auto; min-width: 3em; overflow: hidden; text-overflow: ellipsis; }
+.ib-cp-tobtn:has(> b[data-compose-to-name]) > .ib-cp-tod { flex-shrink: 1000; }
 .ib-cp-tobtn s { font-weight: 600; color: var(--muted-foreground); }
 .ib-cp-tod { color: var(--muted-foreground); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The session's detail (SessionDetail): "· main · workspaces/worktrees". The folder's own name stays whole while it
@@ -5085,6 +5098,21 @@ dialog.ib-cp::backdrop { background: oklch(0 0 0 / 0.45); }
 .ib-cp-oft { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ib-cp-os { color: var(--muted-foreground); font-size: var(--ib-fs-12-5, 12.5px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; font-variant-numeric: tabular-nums; }
 .ib-cp-check { width: 16px; flex: none; color: var(--primary); display: inline-flex; }
+/* Name first (the owner's pick, 2026-12-07; compose/sessionNames.tsx): a named session's row is its name, then its
+   agent and project muted over the project and folder columns, then working or its time. A long name is cut. Both
+   attributes in the second rule: a list with a session label too must not take the labels' grid (later in this
+   file, the same weight), whose name column is as wide as the longest name. On a computer a label makes its row a named
+   one, so the third column holds only "Claude Code · harbor" and plain rows' projects, never a label. */
+.ib-cp-list[data-session-names] { grid-template-columns: auto fit-content(28ch) minmax(0, max-content) minmax(min(10ch, 24%), 1fr) max-content minmax(16px, max-content); }
+.ib-cp-list[data-session-names][data-session-labels] { grid-template-columns: auto fit-content(28ch) minmax(0, max-content) minmax(min(10ch, 24%), 1fr) max-content minmax(16px, max-content); }
+.ib-cp-opt[data-compose-named] > .ib-cp-oa { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* "Claude Code · harbor" spans the project and folder columns, so it has all the room between the name and the time
+   and is cut only when that room is too small. It must span: an item that crosses the flexible folder column does not
+   size any column, so the name's column is its longest name (to 28ch) and the time's its words. In the project's
+   column alone it was a column of its own, and the grid shared the free room equally between it and the names'
+   column, cutting both while the folder column, empty in a named row, kept its minimum as a gap. */
+.ib-cp-opt[data-compose-named] > .ib-cp-om { grid-column: 3 / 5; color: var(--muted-foreground); }
+.ib-cp-opt[data-compose-named] > .ib-cp-os { grid-column: 5; }
 .ib-cp-none { grid-column: 1 / -1; padding: 14px 10px; font-size: var(--ib-fs-13, 13px); color: var(--muted-foreground); }
 .ib-cp-pickhead { display: none; }
 /* Launch (inboxLaunch.enabled): "Start a new session in <project>" under the live sessions, then one row per agent. */
@@ -5175,7 +5203,13 @@ dialog.ib-cp::backdrop { background: oklch(0 0 0 / 0.45); }
 .ib-cp-picker.ib-cp-lch:not([data-phone]):has([data-filterable]) { width: min(480px, calc(100% - 28px)); }
 /* OpenCode's Agent column (build, plan) beside the model and the variant: the same room as a filterable list. */
 .ib-cp-picker.ib-cp-lch:not([data-phone]):has([data-compose-choice-menu="primary_agent"]) { width: min(480px, calc(100% - 28px)); }
-.ib-cp-to[data-start] { flex-wrap: wrap; row-gap: 0; }
+/* A new session's To is one line too (no second row under it): "in <project>" keeps its words, the name (down to its
+   5ch, never under its neighbour) and the agents' stack give way, and the draft's saved line shows whole or not at all: where it does not fit it wraps inside its own
+   one-line box (after the empty ::before) and is clipped, never cut to "Dra…" nor sent to a line of its own. */
+.ib-cp-to[data-start] > .ib-cp-startin { flex: none; }
+.ib-cp-to[data-start] > .ib-cp-toname { min-width: min-content; }
+.ib-cp-to[data-start] > .ib-cp-dsaved { display: flex; flex-wrap: wrap; justify-content: flex-end; flex: 1 1 0; min-width: 0; height: var(--ib-cp-tdlh, 20px); align-self: center; overflow: hidden; margin-left: 0; line-height: var(--ib-cp-tdlh, 20px); }
+.ib-cp-to[data-start] > .ib-cp-dsaved::before { content: ""; flex: 1 0 0; height: var(--ib-cp-tdlh, 20px); }
 /* Trust and start (approval "inbox-launch-trust-compose"). The question circle, quiet as any icon button unless the folder has hooks or similar;
    its details, the Inbox's popover at the button (`.ib-state.ib-nmpop`, a sheet on a phone), over the dialog: nothing under it moves. */
 .ib-cp-foot { position: relative; }
@@ -5825,7 +5859,7 @@ svg.ib-ic.ib-openin-check { width: 14px; height: 14px; stroke: currentColor; fil
 .ib-waitfoot { border-color: var(--ib-sep-s, color-mix(in oklch, var(--border) 60%, transparent)); }
 
 /* The question card (ui's QuestionBlock, drawn inside the Viewer, painted here for the Inbox only): a lifted,
-   borderless surface; the eyebrow in sentence case; the tags quiet pills on the card's colour; no rule above
+   borderless surface; the eyebrow and the note's label in sentence case; the tags quiet pills on the card's colour; no rule above
    the footer; Accept recommended a soft pill. ui's own sizes and spacing stay. Off, every value is ui's own
    (QuestionBlock.tsx's classes, compiled: radius 10, border/85 or primary/45 once answered, the background 35%
    into the card, the eyebrow 600 capitals spaced 0.08em, the tags `rounded` with their tone's fill). */
@@ -5858,6 +5892,10 @@ svg.ib-ic.ib-openin-check { width: 14px; height: 14px; stroke: currentColor; fil
 .pn-inbox :is(.ib-body, .ib-docscroll) fieldset.question-block { border-color: var(--ib-qc-border-s, color-mix(in oklab, var(--border) 85%, transparent)); border-radius: var(--ib-qc-r-s, 10px); background: var(--ib-qc-bg-s, color-mix(in oklab, var(--background) 35%, var(--card))); }
 .pn-inbox :is(.ib-body, .ib-docscroll) fieldset.question-block[data-question-status="answered"] { border-color: var(--ib-qc-border-s, color-mix(in oklab, var(--primary) 45%, transparent)); box-shadow: var(--ib-qc-answered-s, none); }
 .pn-inbox .question-block > div:first-child > span:first-child { font-weight: var(--ib-qc-eye-w-s, 600); letter-spacing: var(--ib-qc-eye-track-s, 0.08em); text-transform: var(--ib-qc-eye-case-s, uppercase); }
+/* A replaced question's card (ReplacedQuestion.tsx) reads its eyebrow as the live card's (off: 600 capitals spaced 0.08em). */
+.pn-inbox .ib-q-eye { font-weight: var(--ib-qc-eye-w-s, 600); letter-spacing: var(--ib-qc-eye-track-s, 0.08em); text-transform: var(--ib-qc-eye-case-s, uppercase); }
+/* The note's label reads as the eyebrow does (off: ui's 600 capitals spaced 0.07em). */
+.pn-inbox .question-block [data-question-note-label] { font-weight: var(--ib-qc-eye-w-s, 600); letter-spacing: var(--ib-qc-eye-track-s, 0.07em); text-transform: var(--ib-qc-eye-case-s, uppercase); }
 /* The eyebrow's tags. Off, each keeps its tone (ui's Tag: rec primary/15, ok success/15, skip muted, open a
    dashed border); the tone's own values ride --ib-qt-*0, set below from ui's classes. */
 .pn-inbox .question-block > div:first-child > span:last-child > :is(span, button) { border-radius: var(--ib-qc-tag-r-s, 0.25rem); border-color: var(--ib-qc-tag-line-s, var(--ib-qt-line0, transparent)); background-color: var(--ib-qc-tag-bg-s, var(--ib-qt-bg0, transparent)); color: var(--ib-qc-tag-fg-s, var(--ib-qt-fg0, var(--muted-foreground))); letter-spacing: var(--ib-qc-tag-track-s, 0.03em); }
@@ -6192,6 +6230,12 @@ svg.ib-ic.ib-openin-check { width: 14px; height: 14px; stroke: currentColor; fil
 .ib-sp-gh { font-size: var(--ib-lbl-size-s, var(--ib-fs-11, 11px)); letter-spacing: var(--ib-lbl-track-s, 0.07em); text-transform: var(--ib-lbl-case-s, uppercase); }
 .ib-sp-row { border-radius: var(--ib-rl-sm-s, 8px); }
 .ib-sp-chip { border-radius: var(--ib-pill-s, 4px); }
+/* The empty state's lead label ("Next step", "All set") in sentence case, unspaced (off: capitals spaced 0.02em). */
+.ib-cn-eb { letter-spacing: var(--ib-lbl-track-s, 0.02em); }
+.ib-cn-eb .ib-cn-ebl { text-transform: var(--ib-lbl-case-s, uppercase); }
+/* ui's card for a PR or issue (the reference hover card, and a thread's pull request popover): "Closes" / "Closed by"
+   as a small sentence-case label (off: ui's 10.5 px capitals spaced 0.025em). */
+.pn-inbox [data-ref-card-linked-label] { font-size: var(--ib-lbl-size-s, 10.5px); letter-spacing: var(--ib-lbl-track-s, 0.025em); text-transform: var(--ib-lbl-case-s, uppercase); }
 
 /* On a phone the rules above keep the phone's own shapes: buttons at 9 px, and the annotations list and New
    message's sessions as bottom sheets (rounded on top, no float around them). */
@@ -9680,12 +9724,9 @@ dialog.ib-rl .ib-rl-card .ib-listcol.ib-rl-list { position: relative; inset: aut
 .ib-lend { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: none; margin-left: auto; font-size: var(--ib-fs-13-5, 13.5px); }
 .ib-lend:empty { display: none; }
 .ib-lend > * { flex: none; }
-/* Its unrendered estimates, measured, each the taller row's (a badge's 22px on line 2). Beside a thread the wrapper
-   (no padding) holds the whole row: 62px to 67px, roomy 72px to 77px. A phone's estimate is the row's content box,
+/* A phone's unrendered estimates, measured, each the taller row's (a badge's 22px on line 2): the row's content box,
    inside its padding and rule, as the compact phone row's: 64px to 67px in all, 40px to 43px inside; roomy 73px to
-   78px, 41px to 46px inside. */
-.ib-lbody > .ib-group > .ib-rw:has(> .ib-nrow > .ib-l2 > .ib-lend) { contain-intrinsic-size: auto none auto 66px; }
-.ib-lk-roomy .ib-lbody > .ib-group > .ib-rw:has(> .ib-nrow > .ib-l2 > .ib-lend) { contain-intrinsic-size: auto none auto 76px; }
+   78px, 41px to 46px inside. Beside a thread these rows' estimates are in rowTwoLines.css. */
 .ib-lbody > .ib-group > .ib-mrow:has(> .ib-m1-lead > .ib-lend) { contain-intrinsic-size: auto none auto 43px; }
 .ib-lk-roomy .ib-lbody > .ib-group > .ib-mrow:has(> .ib-m1-lead > .ib-lend) { contain-intrinsic-size: auto none auto 46px; }
 
@@ -13078,7 +13119,9 @@ button.ib-ctxn-chip:focus-visible { outline: 2px solid color-mix(in oklch, var(-
 }
 .pn-inbox .ib-sb-sheet-in > .ib-side { overflow-x: hidden; overflow-y: hidden; border-right: 0; }
 .ib-sheet-head { display: flex; align-items: center; gap: 4px; min-height: 44px; margin: 0 -4px 6px 0; padding-left: 6px; }
-.ib-sheet-head .ib-brand { flex: 1 1 auto; min-width: 0; padding: 0; overflow: hidden; white-space: nowrap; }
+.ib-sb-sheet .ib-sheet-head { padding-left: 2px; }
+/* The brand clips its words at the close button. Its left padding takes the Tater's -4 px margin, which would clip the mark. */
+.ib-sheet-head .ib-brand { flex: 1 1 auto; min-width: 0; padding: 0 0 0 4px; overflow: hidden; white-space: nowrap; }
 /* Zoomed to 200% the words give way to the close button: "Inbox" is cut, never drawn under it. */
 .ib-sheet-head .ib-brand > :is(b, span:not(.ib-tater)) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ib-sheet-head .ib-brand > span:not(.ib-tater) { flex-shrink: 1000; }

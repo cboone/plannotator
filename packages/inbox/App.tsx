@@ -24,13 +24,14 @@ import { threadDrawReady } from './threadDrawReady';
 import { QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { probedInboxQueryClient } from './data/heldProbe';
 import { useMachineViews } from './data/machineViews';
-import { pruneThreads, readThread, staleThreads } from './data/queries/thread';
+import { pruneThreads, readThread, staleMachineThreads, staleThreads } from './data/queries/thread';
 import { putList, readListTaking, useListModel } from './data/queries/list';
 import { changeDrafts, heldReplyDrafts, readDrafts, useDrafts } from './data/queries/drafts';
 import { applyListRecord } from './data/apply/list';
 import { createRecordPause } from './data/apply/recordPause';
 import { createLookPoster } from './data/actions/seen';
-import { applyStreamRecord } from './data/apply/stream';
+import { applyStreamRecord, staleMachineRecord } from './data/apply/stream';
+import { hearMachines } from './data/machineStates';
 import { useRowWrites, type RowDrawing } from './data/actions/rows';
 import { keepSavedQuestions } from './data/actions/picks';
 import { useSettingsSaves } from './data/actions/settings';
@@ -105,7 +106,7 @@ import {
 } from './settle';
 import { ReviewWelcome, reviewWelcomeClear, useReviewOnly, useReviewWelcome } from './reviewOnly';
 import { plural, shortAgentName, tildePath } from './format';
-import { copyMarkdown, threadMarkdown } from './copyMarkdown';
+import { copyMarkdown, threadCopyCount, threadMarkdown } from './copyMarkdown';
 import { shellLine, type ConnectContext } from './harnesses';
 import { Sidebar } from './components/Sidebar';
 import { UsagePeek } from './components/Usage';
@@ -117,7 +118,7 @@ import { InboxList } from './components/InboxList';
 import { useTidy } from './components/Tidy';
 import { openPaneUnsaved } from './components/AttachmentPane';
 import { isNewTabClick } from '@plannotator/ui/components/LocalLinkContext';
-import { inboxLinkHash } from './links';
+import { adoptInboxAddresses, inboxAddresses, inboxLinkHash } from './links';
 import { SearchHost, type SearchLanding } from './components/SearchHost';
 import { onOpenSearchKey } from './search/searchShortcut';
 import { useShortcutScope } from '@plannotator/ui/shortcuts';
@@ -213,7 +214,7 @@ import { agentDeleteThreads } from './agents/agentDelete';
 import { type RowMenuAction } from './rowMenu';
 import { copyRowLink } from './app/rowCopy';
 import { movePin, sameMachinePins, unpinnedWhere } from './pins';
-import { noteStarred } from './starPop';
+import { saveStar } from './starPop';
 import type { PinnedAction } from './components/PinnedRow';
 import { copyTextToClipboard } from '@plannotator/ui/utils/clipboard';
 import { newBatchId, projectAllArchived, projectBatchToast, type ProjectAction } from './projectMenu';
@@ -720,15 +721,15 @@ function Inbox() {
   const { observe: observeEvent, flush: flushNotifications, setReach: setNotifyReach, windowReport, reportWindow } = notifications;
 
   const settingsRef = useRef(settings);
-  settingsRef.current = settings;
+  // The addresses this Inbox advertises are kept where links are read without Settings in hand (links.ts).
+  settingsRef.current = adoptInboxAddresses(settings);
   /**
    * How a link to this Inbox opens in this window (links.ts), or null when it does not: the same history as a row or
    * a search result, so Back and a phone's stack treat it as one. The thread already open replaces its entry (once
    * `msg=` drops, a new one would equal the last and the first Back would do nothing).
    */
   const inboxLink = useCallback((href: string): (() => void) | null => {
-    const now = settingsRef.current;
-    const hash = inboxLinkHash(href, { origin: window.location.origin, addresses: [now?.url, now?.tailscale?.url] });
+    const hash = inboxLinkHash(href, { origin: window.location.origin, addresses: inboxAddresses() });
     if (hash === null) return null;
     return () => {
       searchLanding.current = null;
@@ -1729,17 +1730,16 @@ function Inbox() {
           if (!live) staleThreads(queryClient);
           setStreamDead(!live);
         },
-        // Linked machines. A record from another machine: a live one rings like this Inbox's own (a resync after a
-        // reconnect never does), and the open thread follows when it is that machine's. Its row moves once this Inbox
-        // has read that machine's list again, which the `machines` frame says.
+        // Linked machines. A record from another machine: a live one rings like this Inbox's own (a resync never does); the held copies and threads on screen it concerns follow.
         onMachine: (frame) => {
           if (frame.live && frame.record) observeEvent(frame.record);
-          shownReads.machineFrame(frame.machine);
+          staleMachineRecord(queryClient, frame.machine, frame.seq, frame.record);
+          shownReads.machineFrame(frame.machine, frame.record);
         },
         onMachines: (next) => {
           machineViewsGate.frame(next);
-          // A machine's state or its list moved: read the merged list. Only while a machine is (or just was) linked,
-          // so an Inbox that never links reads nothing more than before.
+          for (const machine of hearMachines(queryClient, next)) paneReads.machineBack(machine);
+          // A machine's state or its list moved: read the merged list, only while a machine is (or just was) linked (an Inbox that never links reads no more).
           const linked = next.some((m) => !m.self);
           if (linked) {
             // The held writes, whole: a snapshot follows every reconnect, and an `outbox` frame may have been missed. One
@@ -1766,8 +1766,8 @@ function Inbox() {
         },
         onOutbox: (entry) => {
           setOutbox((current) => new Map(current).set(entry.key, entry));
-          // Delivered: the reply is in that machine's thread now; the open thread shows it there.
-          if (entry.state === 'delivered') void shownReads.onMachines(new Set([entry.machine]));
+          // Delivered: the reply is in that machine's thread now (its held copies go stale); the open thread shows it there.
+          if (entry.state === 'delivered') void (staleMachineThreads(queryClient, entry.machine), shownReads.onMachines(new Set([entry.machine])));
           // Its link went (here, or there): what waited was not sent. One toast for all one Unlink dropped; Settings → Machines keeps the words.
           const lead = `Not sent to ${entry.machine_name}: it is no longer linked.`;
           if (entry.state === 'dropped' && entry.machine_name && entry.notice && !entry.dismissed && toastNow.current?.lead !== lead) {
@@ -2228,12 +2228,12 @@ function Inbox() {
       {
         icon: 'check',
         // A launch (New <agent> session) starts the agent; its thread's run line says the rest.
-        lead: sent.launched ? `Starting ${hostLabel(sent.host)}` : `Sent to ${hostLabel(sent.host)}`,
+        lead: sent.launched ? `Starting ${hostLabel(sent.host, sent.runtime)}` : `Sent to ${hostLabel(sent.host, sent.runtime)}`,
         // The thread's own line says Queued / Sending / Delivered. A long project name is cut on screen (Toast.tsx), never in speech.
         detail: `in ${sent.projectName}`,
         speech: sent.launched
-          ? `Starting ${hostLabel(sent.host)} in ${sent.projectName}. Your message is its first turn.`
-          : `Sent to ${hostLabel(sent.host)} in ${sent.projectName}. It takes it as its next turn.`,
+          ? `Starting ${hostLabel(sent.host, sent.runtime)} in ${sent.projectName}. Your message is its first turn.`
+          : `Sent to ${hostLabel(sent.host, sent.runtime)} in ${sent.projectName}. It takes it as its next turn.`,
         action: { label: 'Open', onPress: () => {
           dismissToast();
           go({ page: 'inbox', project: routeRef.current.page === 'inbox' ? routeRef.current.project : null, thread: sent.threadId });
@@ -2967,15 +2967,13 @@ function Inbox() {
     const pinnedAt = index >= 0 ? (own[index]!.pinned_at ?? null) : null;
     // Where it still is, from the pinned row (an archived thread has none in the list) or the list.
     const listed = (latestRef.current?.pins ?? []).find((pin) => pin.thread_id === row.thread_id) ?? rowOf(row.thread_id) ?? (threadRow?.thread_id === row.thread_id ? threadRow : null);
-    if (pinned) noteStarred(row.thread_id);
-    // The star is drawn as pressed (rowActions.ts); the list read after the write brings the Pinned row itself.
+    // The star is drawn as pressed (rowActions.ts), its pop waits for the save; the list read after the write brings the Pinned row itself.
     const drawing = rowWrites.draw(row.thread_id, { pin: pinned });
     const unpatch = () => drawing.done();
     try {
-      await inboxApi.pin(row.thread_id, pinned);
+      await saveStar(row.thread_id, pinned, () => inboxApi.pin(row.thread_id, pinned));
     } catch (cause) {
       drawing.failed();
-      if (pinned) noteStarred(null);
       showError(cause);
       return;
     }
@@ -3002,11 +3000,9 @@ function Inbox() {
    * back a pin another tab removed meanwhile.
    */
   const restorePin = async (restore: { thread_id: string; index: number; pinned_at: string }, subject: string) => {
-    noteStarred(restore.thread_id);
     try {
-      await inboxApi.pinRestore(restore);
+      await saveStar(restore.thread_id, true, () => inboxApi.pinRestore(restore));
     } catch (cause) {
-      noteStarred(null);
       showError(cause);
       return;
     }
@@ -3063,7 +3059,7 @@ function Inbox() {
     let count = 0;
     const read = thread?.thread_id === row.thread_id ? Promise.resolve(thread) : inboxApi.thread(row.thread_id).then((model) => model.thread);
     const markdown = read.then((open) => {
-      count = open.messages.length;
+      count = threadCopyCount(open);
       return threadMarkdown(open);
     });
     void copyMarkdown(markdown).then((ok) =>
@@ -4719,7 +4715,7 @@ function Inbox() {
   // Remote launch: where the person last started an agent on each machine, from the merged list's launched rows.
   // The rows the window has: where the sidebar's Agents section finds each agent's thread, and the last agent started.
   const composeLastAgent = useMemo(() => lastLaunchAgent(windowRows), [windowRows]);
-  useComposerOpener(openCompose, composeLastAgent);
+  useComposerOpener(openCompose, composeLastAgent, showToast);
   // "+" on project rows (F1-F7): on while launch is on. This computer's launch block says
   // which rows can start anything (agents, the folder still there): read when "+" comes on, when the tab is shown, and
   // when the projects change; never on a timer.
@@ -5925,9 +5921,9 @@ function Inbox() {
             showToast(
               {
                 icon: 'check',
-                lead: `Sent to ${hostLabel(sent.host)}`,
+                lead: `Sent to ${hostLabel(sent.host, sent.runtime)}`,
                 detail: `in ${sent.projectName}`,
-                speech: `Sent to ${hostLabel(sent.host)} in ${sent.projectName}. It takes it as its next turn.`,
+                speech: `Sent to ${hostLabel(sent.host, sent.runtime)} in ${sent.projectName}. It takes it as its next turn.`,
                 action: {
                   label: 'Open',
                   onPress: () => {
@@ -6042,7 +6038,7 @@ function Inbox() {
             const asked = machineAskCompose.current;
             if (asked && asked.request === compose && sent.machine === asked.machine) {
               machineAskCompose.current = null;
-              void inboxApi.machineUpdateAsked(asked.machine, sent.threadId, hostLabel(sent.host)).catch(() => {});
+              void inboxApi.machineUpdateAsked(asked.machine, sent.threadId, hostLabel(sent.host, sent.runtime)).catch(() => {});
             }
             // A New review opens beside the list, where it shows as Curating.
             if (compose.review) {
