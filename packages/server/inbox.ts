@@ -518,7 +518,6 @@ import {
 import { autoAddInboxNotes, inboxNoteBlockFor, inboxNoteBlockWith, inboxNotesDisabled, markAutoNotesSaid, markNotesAsked, noteCandidateIds, noteRulesConfig, noteRulesStates, notesAsked, noteStatus, refreshInboxNotes, removeInboxNote, sharedNoteRules, unsaidAutoNotes } from "./inbox-agent-notes";
 import {
   displayInboxSubject,
-  inboxLaunchInOrca,
   inboxLaunchInT3,
   INBOX_AGENT_IDS,
   INBOX_AGENT_LABELS,
@@ -4606,7 +4605,7 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
     // Work and decisions (docs/agent-guides/inbox-window.md, "The thread pane"): its Settings row, and the pane's every way in.
     thread_pane: { on: threadPaneOn(), env: parseExperimentalEnv("thread-pane") ?? null },
     // Coordinator (inbox-coordinator.md): its Settings row, and every coordinator piece of the window. This computer's own.
-    coordinator: { on: coordinatorOn(), env: parseExperimentalEnv("coordinator") ?? null },
+    ...(INBOX_FORK_LAUNCH ? { coordinator: { on: coordinatorOn(), env: parseExperimentalEnv("coordinator") ?? null } } : {}),
   });
 
   /**
