@@ -104,6 +104,13 @@ test('iPhone list and reader scroll to top, and swipes open local and linked thr
       await expect(reader).toHaveAttribute('data-thread-id', second!);
       await swipe(body, 100);
       await expect(reader).toHaveAttribute('data-thread-id', first!);
+      await expect(page).toHaveURL(firstUrl);
+      await page.goBack();
+      await expect(page).toHaveURL(secondUrl);
+      await expect(reader).toHaveAttribute('data-thread-id', second!);
+      await page.goForward();
+      await expect(page).toHaveURL(firstUrl);
+      await expect(reader).toHaveAttribute('data-thread-id', first!);
     }
   } finally {
     try {
