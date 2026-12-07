@@ -102,6 +102,7 @@ packages/inbox/parts/MessageBody/cloudPictures.test.tsx
 packages/inbox/cloudContextMedia.test.tsx
 packages/inbox/inlineImages.test.tsx
 packages/inbox/htmlFences.test.tsx
+packages/inbox/threadSwipe.test.tsx
 packages/inbox/latePictures.test.tsx
 packages/inbox/refusedImages.test.tsx
 packages/inbox/codeAttachment.test.tsx
