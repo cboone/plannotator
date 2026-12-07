@@ -49,6 +49,7 @@ import { useDefaultRefHost } from '../defaultRefHost';
 import { fileViewFor, openingView, parseFileView, readFileViewChoice, writeFileViewChoice, type FileView } from '../fileView';
 import { fullScreenExit } from '../fullScreenOrigin';
 import { takeArrivalFocus } from '../threadStep';
+import { ScrollTopButton } from './ScrollTopButton';
 import { AnnotationsChip, AnnotationsList, type AnnotationsListProps, type CommentEdit, type CommentsListAt } from './AnnotationsChip';
 import { agentName, formatCount, fullTime, plural, shortAgentName, whenTime } from '../format';
 import { inboxRowSnoozed, inboxSnoozeWhen } from '@plannotator/core/inbox-snooze';
@@ -4583,6 +4584,7 @@ export function ThreadPane({ inReviews = false, reviewView = null, onInReviews, 
                 rule, `threadChipName`; in Reviews, `barName`) with its heading after it, muted, else its heading; cut, a
                 tap opens it whole (thread/ThreadBarTitle.tsx). The pane's h2, the focus target when focus has nowhere else to go. */}
             <ThreadBarTitle key={thread.thread_id} thread={thread} name={barName} heading={heading} />{!artifactsOn && swarmUi.button}
+            {phone && !artifactsOn && <ScrollTopButton onClick={() => bodyRef.current?.scrollTo({ top: 0 })} />}
             {/* The thread's PRs (approval "inbox-pr-binding"): left of Artifacts, at its icon's size; none, no button
                 (the ⋯ menu's Add a pull request shows it with its card open on the Add field). */}
             {!artifactsOn && pullsOffered && (
