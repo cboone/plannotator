@@ -230,6 +230,27 @@ describe("rankLocations", () => {
     expect(result.references[0].filePath).toBe("src/changed.ts");
   });
 
+  // The set rankLocations receives is extractChangedFiles' output. Git quotes
+  // non-ASCII path bytes, and a quoted header used to yield no changed files at
+  // all, so the file whose change the review is about lost its boost.
+  test("a C-quoted changed path still gets the changed-file boost", () => {
+    const changedFiles = extractChangedFiles(
+      `diff --git "a/caf\\303\\251.ts" "b/caf\\303\\251.ts"`,
+    );
+    const result = rankLocations(
+      [
+        loc({ filePath: "lib/utils.ts" }),
+        loc({ filePath: "café.ts" }),
+      ],
+      {
+        sourceFilePath: "src/main.ts",
+        changedFiles,
+        isTestFile: false,
+      },
+    );
+    expect(result.references[0].filePath).toBe("café.ts");
+  });
+
   test("definitions rank above references in same tier", () => {
     const locations = [
       loc({ filePath: "src/a.ts", kind: "reference" }),
@@ -535,6 +556,26 @@ describe("parseRgJsonOutput", () => {
     expect(result.filter((loc) => loc.filePath === "src/pay.js").map((loc) => loc.line)).toEqual([4, 6]);
   });
 
+  test("a line or path that is not valid UTF-8 leaves the other matches", () => {
+    const row = (path: object, lines: object, line_number: number) =>
+      JSON.stringify({
+        type: "match",
+        data: { path, lines, line_number, submatches: [{ start: 9, end: 15 }] },
+      });
+    const stdout = [
+      // `function charge() {} // café` in Latin-1, as rg reports it.
+      row({ text: "./legacy.js" }, { bytes: "ZnVuY3Rpb24gY2hhcmdlKCkge30gLy8gY2Fm6Qo=" }, 1),
+      row({ text: "./src/pay.js" }, { text: "export function charge() {\n" }, 42),
+      // A file name that is not valid UTF-8.
+      row({ bytes: "Zm9v6S5qcw==" }, { text: "function charge() {}\n" }, 3),
+    ].join("\n");
+    const result = parseRgJsonOutput(stdout, "charge", "javascript");
+    expect(result.map((loc) => [loc.filePath, loc.line, loc.kind, loc.snippet])).toEqual([
+      ["legacy.js", 1, "definition", "function charge() {} // caf�"],
+      ["src/pay.js", 42, "definition", "export function charge() {"],
+    ]);
+  });
+
   test("truncates long snippets", () => {
     const longLine = "x".repeat(300);
     const line = JSON.stringify({
@@ -623,6 +664,28 @@ rename to src/newName.ts`;
     expect(result).toContain("src/newName.ts");
   });
 
+  test.each([
+    ['diff --git a/cafe.ts "b/caf\\303\\251.ts"', "cafe.ts", '"caf\\303\\251.ts"', ["cafe.ts", "café.ts"]],
+    ['diff --git "a/caf\\303\\251.ts" b/cafe menu.ts', '"caf\\303\\251.ts"', "cafe menu.ts", ["café.ts", "cafe menu.ts"]],
+  ])("extracts both paths for a rename with one quoted side: %s", (header, from, to, paths) => {
+    const patch = [header, "similarity index 100%", `rename from ${from}`, `rename to ${to}`].join("\n");
+
+    expect(extractChangedFiles(patch)).toEqual(paths);
+  });
+
+  test("reads a modified file whose name holds ' b/' as one path", () => {
+    const patch = ["diff --git a/x b/y.ts b/x b/y.ts", "--- a/x b/y.ts", "+++ b/x b/y.ts", "@@ -1 +1 @@"].join("\n");
+
+    expect(extractChangedFiles(patch)).toEqual(["x b/y.ts"]);
+  });
+
+  test("reads a CRLF header's paths without the trailing CR", () => {
+    const CR = String.fromCharCode(13);
+    const patch = [`diff --git a/src/old.ts b/src/new.ts${CR}`, `index 1111111..2222222 100644${CR}`, "@@ -1 +1 @@"].join("\n");
+
+    expect(extractChangedFiles(patch)).toEqual(["src/old.ts", "src/new.ts"]);
+  });
+
   test("deduplicates when paths are the same", () => {
     const patch = `diff --git a/src/server.ts b/src/server.ts
 --- a/src/server.ts
@@ -638,6 +701,20 @@ rename to src/newName.ts`;
 
   test("returns empty for empty string", () => {
     expect(extractChangedFiles("")).toEqual([]);
+  });
+
+  // Git quotes non-ASCII path bytes by default (core.quotePath), so an accented
+  // renamed file arrives as octal escapes on BOTH sides of the header.
+  test("decodes the C-quoted paths git writes for non-ASCII names", () => {
+    const patch = `diff --git "a/caf\\303\\251.ts" "b/caf\\303\\251-renamed.ts"
+similarity index 100%
+rename from "caf\\303\\251.ts"
+rename to "caf\\303\\251-renamed.ts"`;
+
+    expect(extractChangedFiles(patch)).toEqual([
+      "café.ts",
+      "café-renamed.ts",
+    ]);
   });
 });
 
@@ -1395,14 +1472,18 @@ describe("resolveCodeNav from a file full of uses", () => {
     expect(calls[1].args.slice(-2)).toEqual(["charge", "./src/pay.js"]);
   });
 
-  const bytes = JSON.stringify({
-    type: "match",
-    data: { path: { text: "./src/pay.js" }, lines: { bytes: "6Q==" }, line_number: 1, submatches: [] },
+  test("a line that is not valid UTF-8 in the second search still finds the definition", async () => {
+    const bytes = JSON.stringify({
+      type: "match",
+      data: { path: { text: "./src/pay.js" }, lines: { bytes: "6Q==" }, line_number: 1, submatches: [] },
+    });
+    const { definitions } = await resolve([...uses(50), ...defs(1)], { rows: [bytes, ...uses(60), own(900)] });
+    expect(definitions).toEqual(["src/pay.js:900", "lib/d0.js:1"]);
   });
+
   for (const [label, second] of [
     ["fails", undefined],
     ["is killed", { rows: uses(60), exitCode: 143 }],
-    ["has a row with no text", { rows: [bytes] }],
     ["has as many rows as we parse", { rows: [...uses(499), own(900)] }],
   ] as [string, Second | undefined][]) {
     test(`when the second search ${label}, nothing changes`, async () => {

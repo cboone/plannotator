@@ -1765,6 +1765,10 @@
                 }
               ]
             },
+            "turn_error": {
+              "type": "boolean",
+              "const": true
+            },
             "scratch": {
               "anyOf": [
                 {
@@ -3068,6 +3072,10 @@
           "type": "boolean",
           "const": true
         },
+        "coordinator": {
+          "type": "boolean",
+          "const": true
+        },
         "start": {
           "$ref": "#/$defs/InboxDraftStart"
         },
@@ -3746,9 +3754,11 @@
     "InboxLaunchAgent": {
       "type": "string",
       "enum": [
+        "antigravity",
         "claude-code",
         "codex",
         "mistral-vibe",
+        "oh-my-pi",
         "opencode",
         "pi"
       ],
@@ -4870,8 +4880,10 @@
             "kind": {
               "type": "string",
               "enum": [
+                "send",
                 "start",
-                "tell"
+                "tell",
+                "watch"
               ],
               "x-open": true
             }

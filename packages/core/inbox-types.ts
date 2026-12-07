@@ -365,6 +365,7 @@ export function isInboxNote(message: {
     ((message.set_aside?.length ?? 0) > 0 ||
       !!message.ship_note ||
       message.coordinator_note?.kind === "tell" ||
+      message.coordinator_note?.kind === "watch" ||
       !!message.moved_note ||
       (!!message.scheduled_run && message.scheduled_run.run === undefined) ||
       (message.reopened?.length ?? 0) > 0 ||
@@ -711,11 +712,14 @@ export interface InboxMessage {
   ship_note?: { ship: string; kind: "watch" | "stop" };
   /**
    * Written by a coordinator (experimental switch `coordinator`, this computer only), not by the person: the first
-   * message of a thread it started (`start`), or its words into a thread it coordinates (`tell`, an Inbox note). Stored
+   * message of a thread it started (`start`, with a new agent), the first message of a new thread to an agent already
+   * running (`send`, no launch), or its words into a thread it coordinates (`tell`, an Inbox note). Stored
    * as the person's message so it reaches the agent as any reply does; the window names `name` as its author, never
-   * "You", and the agent's wake says it is the coordinator's, naming its agent from `host` (inbox.ts).
+   * "You", and the agent's wake says it is the coordinator's, naming its agent from `host` (inbox.ts). `watch`: the
+   * Inbox's own note in the coordinator's chat, to its agent, saying which of its threads changed (an Inbox note the
+   * window does not draw; server inbox-coordinator-watch.ts).
    */
-  coordinator_note?: { coordinator: string; name: string; host: string | null; kind: "start" | "tell" };
+  coordinator_note?: { coordinator: string; name: string; host: string | null; kind: "start" | "send" | "tell" | "watch" };
   /**
    * On the Inbox's note to an agent whose questions another session moved
    * (resolve_message's `moved_to`, the owner 2026-11-21: "The Inbox tells it,
@@ -1259,7 +1263,8 @@ export interface InboxParticipant {
 /**
  * Who named a thread the person started (`InboxMessage.named_by`): the person
  * in compose (`thread_name` on the Send), compose's own suggestion the person
- * left as it was (`thread_name_auto: true`), or the agent whose reply named it.
+ * left as it was (`thread_name_auto: true`), or the agent whose reply named it,
+ * or that renamed the thread with `rename_thread`.
  */
 export type InboxThreadNamedBy =
   | { kind: "person"; at: string }
@@ -1274,7 +1279,10 @@ export type InboxThreadNamedBy =
       kind: "agent";
       host: string | null;
       session: string;
-      /** The reply that carried the name. */
+      /**
+       * The reply that carried the name; for a `rename_thread` rename, the root's own id (never a reply's), which is
+       * how a replay tells the two apart (`agentToolNamed`).
+       */
       message_id: string;
       at: string;
     };
@@ -1408,17 +1416,20 @@ export interface InboxAddressee {
 
 /**
  * Launch (start an agent from compose): the agents the Inbox can start a
- * session of, one per line: Claude Code (`claude --bg`), Pi (`pi --mode rpc`, owned by the Inbox), Codex
- * (`codex app-server`, owned by the Inbox), OpenCode 2 (`opencode2 serve`, owned by the Inbox), Mistral Vibe
- * (`vibe-acp`, owned by the Inbox). Each but Mistral Vibe can also start in Rex or in T3 Code instead of in the
- * background (Settings → Agents' "Start new agents in": `rex`, `t3`).
+ * session of, one per line: Claude Code (`claude --bg`), Pi (`pi --mode rpc`, owned by the Inbox), Oh My Pi
+ * (`omp --mode rpc`, owned by the Inbox; its sessions poll as host `pi`), Codex (`codex app-server`, owned by the
+ * Inbox), OpenCode 2 (`opencode2 serve`, owned by the Inbox), Mistral Vibe (`vibe-acp`, owned by the Inbox),
+ * Antigravity (`agy acp`, owned by the Inbox; macOS and Linux). Each but Oh My Pi, Mistral Vibe and Antigravity can
+ * also start in Rex or in T3 Code instead of in the background (Settings → Agents' "Start new agents in": `rex`, `t3`).
  */
 export type InboxLaunchAgent =
   | "claude-code"
   | "pi"
+  | "oh-my-pi"
   | "codex"
   | "opencode"
-  | "mistral-vibe";
+  | "mistral-vibe"
+  | "antigravity";
 
 /** One Codex usage limit (`account/rateLimits/read`): how much of it is used, its length, and when it resets. */
 export interface InboxCodexLimit {
@@ -1647,9 +1658,11 @@ export type InboxRunState = "starting" | "working" | "waiting_answer" | "waiting
  * starting, working or at a prompt in Terminal. A prompt in the window has its own Stop on the permission card.
  * `rex`: it runs in Rex and the Inbox has no pane of it to close (`inboxLaunchRexUnstoppable`), so no Stop.
  * `t3`: it runs in T3 Code (`inboxLaunchInT3`), which has no Stop from outside, so no Stop.
+ * `turnError`: its `failed` line is a turn that ended in an error (`InboxRun.turn_error`): its session is at rest, so
+ * Stop is offered as at rest; a failed start has none.
  */
-export function inboxLaunchStops(started: boolean, run: InboxRunState | null, rex = false, t3 = false): boolean {
-  return !rex && !t3 && started && (run === null || run === "working" || run === "waiting_terminal" || run === "starting");
+export function inboxLaunchStops(started: boolean, run: InboxRunState | null, rex = false, t3 = false, turnError = false): boolean {
+  return !rex && !t3 && started && (run === null || run === "working" || run === "waiting_terminal" || run === "starting" || (run === "failed" && turnError));
 }
 
 /** A launch in Rex the Inbox cannot stop: it never learned the pane Rex made for it (`InboxLaunchRex.block`). */
@@ -4190,8 +4203,10 @@ export const INBOX_DRAFT_PASTED_LEAD_MAX = 2;
  * `unread-ends-read`: its `threads/:id/mark-unread` ends a Mark read too (the owner, 2026-12-01) and takes `undo` and
  * `look_only`. To a machine without it a window sends `unread` first, then `mark-unread`, and undoes with a look and
  * a Mark read (packages/inbox/undoMarkUnread.ts).
+ * `agent-rename`: its `threads/:id/name` also takes an agent's `rename_thread` from a linked machine (`agent`, and
+ * `subject` with or without `name`). An agent's rename of a thread on a machine without it is refused, nothing sent.
  */
-export const INBOX_LINKED_MARKS = ["star", "priority", "agent-face", "agent-name", "take-back", "tags", "cards", "pulls", "tag-colours", "file-refs", "tidy", "combine", "pulls-looked", "branches", "project-tags", "agent-read", "agent-search", "combine-across", "remove-agent", "artifact-pins", "routines", "capabilities", "capability-note", "ships", "tag-across", "capability-set", "link-through", "linked-reads", "reply-drafts", "decisions", "answered-in-reply", "canvas", "thread-name", "unread-ends-read", "card-priority"] as const;
+export const INBOX_LINKED_MARKS = ["star", "priority", "agent-face", "agent-name", "take-back", "tags", "cards", "pulls", "tag-colours", "file-refs", "tidy", "combine", "pulls-looked", "branches", "project-tags", "agent-read", "agent-search", "combine-across", "remove-agent", "artifact-pins", "routines", "capabilities", "capability-note", "ships", "tag-across", "capability-set", "link-through", "linked-reads", "reply-drafts", "decisions", "answered-in-reply", "canvas", "thread-name", "unread-ends-read", "card-priority", "agent-rename"] as const;
 export type InboxLinkedMark = (typeof INBOX_LINKED_MARKS)[number];
 /** The mark of an Inbox whose door serves a linked machine's window its reads (`linked-reads` above). */
 export const INBOX_LINKED_READS_MARK: InboxLinkedMark = "linked-reads";
@@ -4246,6 +4261,11 @@ export interface InboxDraft {
   pulls?: { keys: string[]; projects: string[]; ask_line: string };
   /** Compose's Board chip was on (approval "inbox-compose-board-chip"): the Send asks the agent to track the work on the Board. */
   board_request?: true;
+  /**
+   * New coordinator's Coordinator chip was pressed (experimental switch `coordinator`): reopened while the switch is on,
+   * it is New coordinator again; off, a plain draft that keeps the field. A reader that does not know it passes it by.
+   */
+  coordinator?: true;
   /**
    * Where a new session would start, when the person picked a folder that is no project yet (approval
    * "launch-create-clone", D8/D9): the agent, the machine (null: this computer), the folder as `~/…`, its name, and
@@ -4344,9 +4364,10 @@ export interface InboxAgent {
    * Set when the Inbox launched it: the launch's id and its thread; whether the host started it (`started`), its
    * run line's state (`run`, null: no line) and the name of the scratch folder its Delete removes (`scratch`, null in
    * a project), absent from an older Inbox. `adopted`: the Inbox only resumed it (the saved line's Resume), a session
-   * it did not start: no Delete for it, as for an agent it did not launch. Additive.
+   * it did not start: no Delete for it, as for an agent it did not launch. `turn_error`: its `failed` line is a turn
+   * that ended in an error, not a failed start (its session runs on: Stop as at rest). Additive.
    */
-  launch?: { id: string; thread_id: string; started?: boolean; run?: InboxRunState | null; scratch?: string | null; inner?: InboxLaunchInner; rex?: true; t3?: true; orca?: true; adopted?: true };
+  launch?: { id: string; thread_id: string; started?: boolean; run?: InboxRunState | null; turn_error?: true; scratch?: string | null; inner?: InboxLaunchInner; rex?: true; t3?: true; orca?: true; adopted?: true };
   /** `claude-code`, `codex`, `pi`, ... (`InboxAuthor.host`); null when nothing said. */
   host: string | null;
   /** The app it runs in when not its host's own (`INBOX_OH_MY_PI_RUNTIME`): its name is that app's (`inboxHostName`). Additive. */

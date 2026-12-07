@@ -86,6 +86,8 @@ export interface InboxLiveSession {
   inbox_off?: true;
   /** The session's label (issue #2450), on the window's route; absent when it has none. */
   label?: string;
+  /** The app it runs in when not its host's own (Oh My Pi): what names it. */
+  runtime?: InboxAgentRuntime;
 }
 
 /** A session the Agents section may list (`agentSessions`): live, or ended and heard from since a day's start. Times in ms. */
@@ -203,6 +205,10 @@ interface SeenSession {
   polls?: number;
   /** How many items it took as a turn (the connection's `delivered`): each began a turn, however short. */
   taken?: number;
+  /** The id of the last item it took as a turn: what a launch's failed turn was for (`launchTurnItem`). */
+  tookId?: string;
+  /** When it took that item: this entry outlives a restart of the session's process, whose turns came later. */
+  tookAt?: number;
   /** The last time it was seen idle (busy false); null when never. Decides whether an automatic mark went into a turn. */
   idleAt?: number | null;
   /**
@@ -427,6 +433,12 @@ export function createInboxLiveSessions(options: {
    * none) is outdated (packages/server/inbox-restart.ts). Absent: never.
    */
   outdatedOf?: (host: string, plugin: LoadedPlugin | null, folder: string | null) => InboxSessionOutdated | null;
+  /**
+   * Wait, off the event loop, for `outdatedOf`'s verdicts read from disk now (Claude Code's are read in the
+   * background: packages/server/inbox-restart-verdicts.ts). The thread's sessions route holds here: its line names
+   * what to run.
+   */
+  settleVerdicts?: () => Promise<void>;
   /** A working folder as the window shows it (the home folder as `~`). */
   displayFolder?: (path: string) => string;
   /** The command that restarts a session as itself, in its folder (shown); null for a host without one. */
@@ -763,9 +775,12 @@ export function createInboxLiveSessions(options: {
    * The session took an item as a turn (`delivered`). A turn shorter than its connection's look at its own state
    * (the mod's 1 s tick) is never said busy; this count still moves, so a launch reads that turn's end (`taken`).
    */
-  const tookItem = (session: string) => {
+  const tookItem = (session: string, id: string) => {
     const entry = sessions.get(session);
-    if (entry) entry.taken = (entry.taken ?? 0) + 1;
+    if (!entry) return;
+    entry.taken = (entry.taken ?? 0) + 1;
+    entry.tookId = id;
+    entry.tookAt = now();
   };
 
   const isLive = (entry: SeenSession) =>
@@ -1041,6 +1056,7 @@ export function createInboxLiveSessions(options: {
         wrote_thread: lastWrote.has(session),
         send_now: entry.sendNow,
         ...(entry.inboxOff === true ? { inbox_off: true as const } : {}),
+        ...runtimeField(entry),
         order: lastWrote.get(session) ?? -1,
         started: entry.startedAt,
       });
@@ -1486,10 +1502,10 @@ export function createInboxLiveSessions(options: {
   };
 
   /** A live session's turn state (a launched thread's run line); null when it is not live. */
-  const runStateOf = (session: string): { busy: boolean | null; busySince: number | null; polls: number; idleSince: number | null; taken: number } | null => {
+  const runStateOf = (session: string): { busy: boolean | null; busySince: number | null; polls: number; idleSince: number | null; taken: number; tookId: string | null; tookAt: number | null } | null => {
     const entry = sessions.get(session);
     return entry && isLive(entry)
-      ? { busy: entry.busy, busySince: entry.busy === true ? (entry.busySince ?? null) : null, polls: entry.polls ?? 0, idleSince: entry.busy === false ? entry.idleSince : null, taken: entry.taken ?? 0 }
+      ? { busy: entry.busy, busySince: entry.busy === true ? (entry.busySince ?? null) : null, polls: entry.polls ?? 0, idleSince: entry.busy === false ? entry.idleSince : null, taken: entry.taken ?? 0, tookId: entry.tookId ?? null, tookAt: entry.tookAt ?? null }
       : null;
   };
 
@@ -1536,6 +1552,7 @@ export function createInboxLiveSessions(options: {
     const sessionsMatch = /^\/api\/inbox\/threads\/([A-Za-z0-9_]+)\/sessions$/.exec(path);
     if (sessionsMatch) {
       if (req.method !== "GET") return answer({ error: "Use GET." }, 405);
+      await options.settleVerdicts?.();
       const found = liveFor(sessionsMatch[1]!);
       // Send to another session's rows (issue #2450): the label, absent when the session has none.
       const live = {

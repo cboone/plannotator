@@ -5,6 +5,8 @@
  * CodeNavRuntime implementation to run subprocess commands.
  */
 
+import { parseDiffGitHeader, parseDiffMetadataPathLines, patchHeaderLines, splitPatchFiles } from "./diff-paths";
+
 function validateFilePath(filePath: string): void {
   if (filePath.includes("..") || filePath.startsWith("/")) {
     throw new Error("Invalid file path");
@@ -398,9 +400,15 @@ export function buildRgArgs(
 // rg JSON output parsing
 // ---------------------------------------------------------------------------
 
+/** rg sends text that is not valid UTF-8 as base64 `bytes`, with no `text`. */
+interface RgText {
+  text?: string;
+  bytes?: string;
+}
+
 interface RgMatchData {
-  path: { text: string };
-  lines: { text: string };
+  path: RgText;
+  lines: RgText;
   line_number: number;
   submatches: Array<{ start: number; end: number }>;
 }
@@ -418,6 +426,13 @@ export function normalizeRgPath(
 ): string {
   const slashed = platform === "win32" ? rgPath.replace(/\\/g, "/") : rgPath;
   return slashed.startsWith("./") ? slashed.slice(2) : slashed;
+}
+
+/** A line's text, decoded leniently from `bytes` when rg could not send it as text. */
+function rgLineText(lines: RgText | undefined): string | null {
+  if (typeof lines?.text === "string") return lines.text;
+  if (typeof lines?.bytes !== "string") return null;
+  return Buffer.from(lines.bytes, "base64").toString("utf8");
 }
 
 export function parseRgJsonOutput(
@@ -466,12 +481,17 @@ export function parseRgJsonOutput(
     ) {
       continue;
     }
+    // A path in `bytes` names a file the file endpoint could not open: skip it.
+    if (typeof d.path.text !== "string") continue;
     const filePath = normalizeRgPath(d.path.text, platform);
     // rg's parallel output order is arbitrary. Keep origin-file matches even
     // after the repository-wide cap, so ranking can still prefer that file.
     const target = filePath === originFilePath ? originLocations : locations;
     if (target.length >= PARSE_CAP) continue;
-    const snippet = d.lines.text.trimEnd();
+    // A line in `bytes` is still a match: show it, invalid bytes as U+FFFD.
+    const lineText = rgLineText(d.lines);
+    if (lineText === null) continue;
+    const snippet = lineText.trimEnd();
     const column = d.submatches?.[0]?.start ?? 0;
     const kind = classifyMatch(snippet, symbol, language);
 
@@ -600,15 +620,19 @@ export function rankLocations(
 export function extractChangedFiles(patch: string | null): string[] {
   if (!patch) return [];
   const set = new Set<string>();
-  // A header is a `\n` line that starts with `diff --git `, never text after a
-  // lone `\r`, U+2028 or U+2029 inside a changed line (`m` alone would match
-  // there). `m` stays so a CRLF header's path ends before its `\r`, as before.
-  for (const line of patch.split("\n")) {
-    if (!line.startsWith("diff --git ")) continue;
-    const m = /^diff --git a\/(.+?) b\/(.+)$/m.exec(line);
-    if (!m || m.index !== 0) continue;
-    set.add(m[1]);
-    set.add(m[2]);
+  for (const file of splitPatchFiles(patch).files) {
+    const lines = patchHeaderLines(file);
+    // Git quotes each side independently, but rename and copy metadata puts each path on its own line.
+    const metadata = parseDiffMetadataPathLines(lines);
+    if (metadata.oldPath && metadata.newPath) {
+      set.add(metadata.oldPath);
+      set.add(metadata.newPath);
+      continue;
+    }
+    // The header parser reads a CRLF header's paths without its trailing `\r`.
+    const { oldPath, newPath } = parseDiffGitHeader(lines[0] ?? "");
+    if (oldPath) set.add(oldPath);
+    if (newPath) set.add(newPath);
   }
   return [...set];
 }
