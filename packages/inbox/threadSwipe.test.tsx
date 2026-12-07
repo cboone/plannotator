@@ -90,9 +90,12 @@ for (const [name, child] of [
   ['table', <table><tbody><tr><td id="target" /></tr></tbody></table>],
   ['diff', <div dangerouslySetInnerHTML={{ __html: '<diffs-container id="target"></diffs-container>' }} />],
   ['input', <input id="target" />],
+  ['slider', <input id="target" type="range" />],
   ['textarea', <textarea id="target" />],
+  ['select', <select id="target" />],
   ['editable text', <div contentEditable suppressContentEditableWarning><span id="target" /></div>],
   ['composer chrome', <div className="ib-pfoot"><span id="target" /></div>],
+  ['dialog', <dialog open><span id="target" /></dialog>],
   ['menu', <div role="menu"><button id="target" /></div>],
 ] as const) {
   domTest(`swipe starting in ${name} stays on the thread`, () => {
