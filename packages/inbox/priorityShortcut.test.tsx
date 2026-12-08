@@ -43,8 +43,8 @@ async function until(check: () => boolean, what: string) {
 
 type Location = 'local' | 'linked' | 'older' | 'linked without Priority';
 
-function shortcutWindow({ location = 'local', open, reverseLink = false, hash = '', archived = false }: {
-  location?: Location; open?: string; reverseLink?: boolean; hash?: string; archived?: boolean;
+function shortcutWindow({ location = 'local', open, reverseLink = false, hash = '', archived = false, returned = false }: {
+  location?: Location; open?: string; reverseLink?: boolean; hash?: string; archived?: boolean; returned?: boolean;
 }) {
   const remote = location.startsWith('linked');
   const takesPriority = location !== 'linked without Priority';
@@ -58,7 +58,9 @@ function shortcutWindow({ location = 'local', open, reverseLink = false, hash = 
   const archives: string[] = [];
   const row = (id = ID): InboxListRow => ({
     thread_id: id, project_id: PROJECT.id, project: PROJECT, subject: id === OTHER ? 'Thread beside the list' : MESSAGE.subject, thread_name: null,
-    author: MESSAGE.author, created_at: AT, last_at: AT, last_author: 'agent', message_count: 1, resolved_at: archived && id === open ? AT : null,
+    author: MESSAGE.author, created_at: AT, last_at: AT, last_author: 'agent', message_count: 1,
+    resolved_at: (archived && id === open) || (returned && id === ID) ? AT : null,
+    ...(returned && id === ID ? { back_from_archive: true } : {}),
     questions: { open: 0, picked: 0, stopped: false, holds_up: [], prompt: null }, waiting_on_person: false,
     section: 'new', unread: true, answered_not_sent: false, waiting_since: null, unseen: 1, sent: null, guide: false,
     ...(remote && id === ID ? { machine: owner } : {}), ...(location === 'older' ? {} : { priority: id === ID ? priority : null }),
@@ -179,6 +181,7 @@ const parityCases: readonly {
   open?: boolean;
   hash?: string;
   archived?: boolean;
+  returned?: boolean;
   mouseFocus?: boolean;
   options?: KeyboardEventInit;
   disabled?: boolean;
@@ -186,6 +189,7 @@ const parityCases: readonly {
 }[] = [
   { name: 'keyboard-selected list row', target: 'row', expected: ID },
   { name: 'list row with no open thread', target: 'row', open: false, expected: ID },
+  { name: 'list row returned from Archive', target: 'row', returned: true },
   { name: 'mouse-focused list row', target: 'row', mouseFocus: true, expected: OTHER },
   { name: 'row hover action', markup: `<div class="ib-listcol"><div data-row="${ID}">${button}</div></div>`, expected: ID },
   { name: 'open thread', target: 'heading', expected: OTHER },
@@ -231,7 +235,7 @@ const parityCases: readonly {
 
 for (const entry of parityCases) {
   test.skipIf(!hasDom)(`Archive and Priority choose the same target: ${entry.name}`, async () => {
-    const inbox = shortcutWindow({ open: entry.open === false ? undefined : OTHER, hash: entry.hash, archived: entry.archived });
+    const inbox = shortcutWindow({ open: entry.open === false ? undefined : OTHER, hash: entry.hash, archived: entry.archived, returned: entry.returned });
     const singleKeys = shortcutPrefs().singleKeys;
     try {
       await inbox.mount();
