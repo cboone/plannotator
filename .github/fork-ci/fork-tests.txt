@@ -1,5 +1,6 @@
 apps/marketing/contributors.test.ts
 packages/inbox/htmlFences.test.tsx
+packages/inbox/priorityShortcut.test.tsx
 packages/server/inbox-credential-redaction.test.ts
 packages/server/inbox-disabled-capabilities.test.ts
 packages/server/inbox-fork-locks.test.ts

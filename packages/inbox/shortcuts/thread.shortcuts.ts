@@ -1,8 +1,9 @@
 import { defineShortcutScope } from '@plannotator/ui/shortcuts';
+import { inboxListShortcuts } from './list.shortcuts';
 
 /**
- * The thread's keys. Mark read and Undo (App.tsx) also act on the list's
- * focused row; the rest act on the open thread (Thread.tsx). Every single key
+ * The thread's keys. Mark read, Archive and Priority (App.tsx) also act on the
+ * list's focused row. Every single key
  * stands down while typing, while an input method composes, under a dialog or
  * menu, and when single-key shortcuts are off (guards.ts `bareKeyAllowed`).
  */
@@ -47,6 +48,7 @@ export const inboxThreadShortcuts = defineShortcutScope({
       preventDefault: true,
       displayOrder: 5.2,
     },
+    priority: inboxListShortcuts.shortcuts.priority,
     reply: {
       description: 'Reply',
       bindings: ['R'],

@@ -78,7 +78,7 @@ import { createKeyedSignal } from './signal';
 import { newDecisionWatch } from './decisions/model';
 import { readKeptDecisions } from './decisions/keptRead';
 import { draftsReadOwed, replyDraftsDiffer, unsentThreads } from './draftsReads';
-import { machinesModel, outboxRead as wholeOutbox, rowSnoozes, snoozeBlockedBy, threadAwayLine } from './machines';
+import { machineTakes, machinesModel, outboxRead as wholeOutbox, rowSnoozes, snoozeBlockedBy, threadAwayLine } from './machines';
 import { ASK_AGENT_TO_UPDATE, ASK_AGENT_TO_UPDATE_THREAD, MachineUpdateDialog } from './components/MachineUpdate';
 import { discardPreparedInboxEvents, nudgeInboxEvents, prepareInboxEvents } from './sharedEvents';
 import { refreshGate } from './app/refreshGate';
@@ -122,7 +122,9 @@ import { adoptInboxAddresses, inboxAddresses, inboxLinkHash } from './links';
 import { SearchHost, type SearchLanding } from './components/SearchHost';
 import { onOpenSearchKey } from './search/searchShortcut';
 import { useShortcutScope } from '@plannotator/ui/shortcuts';
+import { inboxListShortcuts } from './shortcuts/list.shortcuts';
 import { inboxThreadShortcuts } from './shortcuts/thread.shortcuts';
+import { priorityAction } from './priority';
 import { bareKeyAllowed, inOverlay, isComposingKey, isEditableTarget, isRepeatKey, keyboardFocused, keyTarget, modalOpen, singleKeysLive } from './shortcuts/guards';
 import { appKeyAllowed as appKeyAllowedOn, archiveTarget, newPageKeys, refreshAction, refreshKey, refreshKind } from './keyboard/appKeys';
 import { inboxAppShortcuts } from './shortcuts/app.shortcuts';
@@ -3178,10 +3180,10 @@ function Inbox() {
   const keysRef = useRef({ markRead, toast, thread, soundDialog, agentNoteOpen: false, feedbackOpen: false });
   keysRef.current = { markRead, toast, thread, soundDialog, agentNoteOpen: typeof agentNote === 'object', feedbackOpen: feedbackOpen !== false };
   /**
-   * What E or Z does now, or null when it stands down (the rules: guards.ts
+   * What a thread action does now, or null when it stands down (the rules: guards.ts
    * for typing, composition and repeat; the rest is the thread's own).
    */
-  const threadKeyAction = (event: KeyboardEvent, key: 'e' | 'z' | 'archive'): (() => void) | null => {
+  const threadKeyAction = (event: KeyboardEvent, key: 'e' | 'z' | 'archive' | 'listPriority' | 'threadPriority'): (() => void) | null => {
     if (event.defaultPrevented || isRepeatKey(event) || isComposingKey(event) || !singleKeysLive()) return null;
     if (keysRef.current.soundDialog === 'open' || keysRef.current.agentNoteOpen || keysRef.current.feedbackOpen || routeRef.current.guide) return null;
     const target = event.target instanceof HTMLElement ? event.target : null;
@@ -3210,6 +3212,12 @@ function Inbox() {
     }
     const threadId = rowId ?? (open && open.thread_id === routeRef.current.thread ? open.thread_id : null);
     if (!threadId) return null;
+    if (key === 'listPriority' || key === 'threadPriority') {
+      if ((key === 'listPriority') !== (rowId !== null)) return null;
+      const row = rowId ? rowOf(rowId) : openThreadRow;
+      const action = row && machineTakes(row, machinesRef.current, 'priority') ? priorityAction(row) : null;
+      return row && action ? () => void rowAction(row, action) : null;
+    }
     const row = rowOf(threadId);
     if (!row || !canToggleRead(row, drawnSection(shownRef.current, threadId))) return null;
     return () => void toggle(threadId, !(row.read_at ?? null));
@@ -3278,8 +3286,21 @@ function Inbox() {
         when: (event) => (threadKey.current = threadKeyAction(event, 'archive')) !== null,
         handle: () => threadKey.current?.(),
       },
+      priority: {
+        when: (event) => (threadKey.current = threadKeyAction(event, 'threadPriority')) !== null,
+        handle: () => threadKey.current?.(),
+      },
       nextThread: threadStepKey(1),
       previousThread: threadStepKey(-1),
+    },
+  });
+  useShortcutScope({
+    scope: inboxListShortcuts,
+    handlers: {
+      priority: {
+        when: (event) => (threadKey.current = threadKeyAction(event, 'listPriority')) !== null,
+        handle: () => threadKey.current?.(),
+      },
     },
   });
 

@@ -29,5 +29,12 @@ export const inboxListShortcuts = defineShortcutScope({
       section: 'List',
       displayOrder: 7,
     },
+    priority: {
+      description: 'Add to or remove from Priority',
+      bindings: ['Shift+P'],
+      section: 'List',
+      preventDefault: true,
+      displayOrder: 5.3,
+    },
   },
 });
