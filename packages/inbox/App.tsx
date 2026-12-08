@@ -122,7 +122,6 @@ import { adoptInboxAddresses, inboxAddresses, inboxLinkHash } from './links';
 import { SearchHost, type SearchLanding } from './components/SearchHost';
 import { onOpenSearchKey } from './search/searchShortcut';
 import { useShortcutScope } from '@plannotator/ui/shortcuts';
-import { inboxListShortcuts } from './shortcuts/list.shortcuts';
 import { inboxThreadShortcuts } from './shortcuts/thread.shortcuts';
 import { priorityAction } from './priority';
 import { bareKeyAllowed, inOverlay, isComposingKey, isEditableTarget, isRepeatKey, keyboardFocused, keyTarget, modalOpen, singleKeysLive } from './shortcuts/guards';
@@ -3183,12 +3182,10 @@ function Inbox() {
    * What a thread action does now, or null when it stands down (the rules: guards.ts
    * for typing, composition and repeat; the rest is the thread's own).
    */
-  const threadKeyAction = (event: KeyboardEvent, key: 'e' | 'z' | 'archive' | 'listPriority' | 'threadPriority'): (() => void) | null => {
+  const threadKeyAction = (event: KeyboardEvent, key: 'e' | 'z' | 'archive' | 'priority'): (() => void) | null => {
     if (event.defaultPrevented || isRepeatKey(event) || isComposingKey(event) || !singleKeysLive()) return null;
     if (keysRef.current.soundDialog === 'open' || keysRef.current.agentNoteOpen || keysRef.current.feedbackOpen || routeRef.current.guide) return null;
-    const priorityKey = key === 'listPriority' || key === 'threadPriority';
-    const target = priorityKey ? keyTarget(event) : event.target instanceof HTMLElement ? event.target : null;
-    if (priorityKey && (inOverlay(target) || (target?.closest('.ib-listcol') && !target.closest('#ib-list')))) return null;
+    const target = event.target instanceof HTMLElement ? event.target : null;
     if (target) {
       if (isEditableTarget(target)) return null;
       if (target.closest('dialog, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], iframe, .ib-view, [data-step-guard]')) return null;
@@ -3205,21 +3202,19 @@ function Inbox() {
     if (routeRef.current.page !== 'inbox') return null;
     // A row the keyboard is on wins over the thread open beside the list; a
     // row that merely holds focus (clicked, or put there after a mouse close) does not.
-    const rowEl = target?.closest(priorityKey ? '#ib-list [data-row]' : '.ib-listcol [data-row]') ?? null;
+    const rowEl = target?.closest('.ib-listcol [data-row]') ?? null;
     const rowId = rowEl && target && keyboardFocused(target) ? rowEl.getAttribute('data-row') : null;
-    if (key === 'archive') {
+    if (key === 'archive' || key === 'priority') {
       // Shift+E (approval "inbox-keyboard-keys-2026-11-07", item 2): Archive, as the menus' item, Z undoing it.
       const to = archiveTarget({ keyRow: rowId, open, routeThread: routeRef.current.thread, resolvedOf: (id) => rowOf(id)?.resolved_at });
-      return to ? () => void archive(to.threadId, to.messageId, true) : null;
-    }
-    const threadId = rowId ?? (open && open.thread_id === routeRef.current.thread ? open.thread_id : null);
-    if (!threadId) return null;
-    if (priorityKey) {
-      if ((key === 'listPriority') !== (rowId !== null)) return null;
-      const row = rowId ? rowOf(rowId) : openThreadRow;
+      if (!to) return null;
+      if (key === 'archive') return () => void archive(to.threadId, to.messageId, true);
+      const row = rowId ? rowOf(to.threadId) : openThreadRow;
       const action = row && machineTakes(row, machinesRef.current, 'priority') ? priorityAction(row) : null;
       return row && action ? () => void rowAction(row, action) : null;
     }
+    const threadId = rowId ?? (open && open.thread_id === routeRef.current.thread ? open.thread_id : null);
+    if (!threadId) return null;
     const row = rowOf(threadId);
     if (!row || !canToggleRead(row, drawnSection(shownRef.current, threadId))) return null;
     return () => void toggle(threadId, !(row.read_at ?? null));
@@ -3289,20 +3284,11 @@ function Inbox() {
         handle: () => threadKey.current?.(),
       },
       priority: {
-        when: (event) => (threadKey.current = threadKeyAction(event, 'threadPriority')) !== null,
+        when: (event) => (threadKey.current = threadKeyAction(event, 'priority')) !== null,
         handle: () => threadKey.current?.(),
       },
       nextThread: threadStepKey(1),
       previousThread: threadStepKey(-1),
-    },
-  });
-  useShortcutScope({
-    scope: inboxListShortcuts,
-    handlers: {
-      priority: {
-        when: (event) => (threadKey.current = threadKeyAction(event, 'listPriority')) !== null,
-        handle: () => threadKey.current?.(),
-      },
     },
   });
 

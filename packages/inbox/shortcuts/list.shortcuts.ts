@@ -30,6 +30,7 @@ export const inboxListShortcuts = defineShortcutScope({
       displayOrder: 7,
     },
     priority: {
+      // App.tsx dispatches from the thread scope, which also handles the list's focused row.
       description: 'Add to or remove from Priority',
       bindings: ['Shift+P'],
       section: 'List',
