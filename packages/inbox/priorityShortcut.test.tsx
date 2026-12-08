@@ -14,6 +14,7 @@ const AT = '2026-12-07T10:00:00.000Z';
 const LOCAL = `ibx_${'0'.repeat(25)}A`;
 const LINKED = `ibx_${'0'.repeat(25)}B`;
 const ID = `msg_${'0'.repeat(25)}C`;
+const OTHER = `msg_${'0'.repeat(25)}D`;
 const PROJECT: InboxProject = { id: 'prj_shortcut', key: 'shortcut', name: 'Shortcut', root: '/work/shortcut', created_at: AT };
 const MESSAGE: InboxMessageWire = {
   id: ID, project_id: PROJECT.id, thread_id: ID, reply_to: null,
@@ -21,8 +22,8 @@ const MESSAGE: InboxMessageWire = {
   subject: 'Priority shortcut test', body: 'An Inbox thread.', created_at: AT, resolved_at: null, idempotency_key: null,
 };
 
-function machine(id: string, self: boolean): MachineView {
-  return { id, self, name: id === LOCAL ? 'Studio' : 'Mini', state: 'online', marks: ['priority'], since: AT, reason: null, version: '0.29.23', address: null, both_ways: true, waiting: 0 };
+function machine(id: string, self: boolean, takesPriority = true): MachineView {
+  return { id, self, name: id === LOCAL ? 'Studio' : 'Mini', state: 'online', marks: takesPriority ? ['priority'] : [], since: AT, reason: null, version: '0.29.23', address: null, both_ways: true, waiting: 0 };
 }
 
 function press(target: Element, key = 'P') {
@@ -40,9 +41,11 @@ async function until(check: () => boolean, what: string) {
 }
 
 for (const view of ['list', 'thread'] as const) {
-  for (const location of ['local', 'linked', 'older'] as const) {
+  for (const location of ['local', 'linked', 'older', 'linked without Priority'] as const) {
     test.skipIf(!hasDom)(`Shift+P in the ${view}: ${location} thread`, async () => {
-      const remote = location === 'linked';
+      const remote = location.startsWith('linked');
+      const takesPriority = location !== 'linked without Priority';
+      const openBesideList = view === 'list' && remote;
       // Exercise the link in each direction across the two views.
       const self = remote && view === 'thread' ? LINKED : LOCAL;
       const owner = self === LOCAL ? LINKED : LOCAL;
@@ -50,12 +53,12 @@ for (const view of ['list', 'thread'] as const) {
       const session = 'srv_priority_shortcut';
       let priority: InboxListRow['priority'] = null;
       const writes: { path: string; on: boolean }[] = [];
-      const row = (): InboxListRow => ({
-        thread_id: ID, project_id: PROJECT.id, project: PROJECT, subject: MESSAGE.subject, thread_name: null,
+      const row = (id = ID): InboxListRow => ({
+        thread_id: id, project_id: PROJECT.id, project: PROJECT, subject: id === OTHER ? 'Thread beside the list' : MESSAGE.subject, thread_name: null,
         author: MESSAGE.author, created_at: AT, last_at: AT, last_author: 'agent', message_count: 1, resolved_at: null,
         questions: { open: 0, picked: 0, stopped: false, holds_up: [], prompt: null }, waiting_on_person: false,
         section: 'new', unread: true, answered_not_sent: false, waiting_since: null, unseen: 1, sent: null, guide: false,
-        ...(remote ? { machine: owner } : {}), ...(location === 'older' ? {} : { priority }),
+        ...(remote && id === ID ? { machine: owner } : {}), ...(location === 'older' ? {} : { priority: id === ID ? priority : null }),
       });
       const savedFetch = globalThis.fetch;
       const savedStream = globalThis.EventSource;
@@ -73,29 +76,31 @@ for (const view of ['list', 'thread'] as const) {
         }
         if (path === '/api/inbox/threads') return Response.json({
           serverSession: session, version: '0.29.23', cursor: writes.length, update: null, notice: null,
-          projects: [{ ...PROJECT, threads: 1, unread: 1 }], project: null, sections: [{ id: 'new', label: 'New', threads: [row()] }],
-          self, machines: [machine(self, true), ...(remote ? [machine(owner, false)] : [])],
+          projects: [{ ...PROJECT, threads: openBesideList ? 2 : 1, unread: 1 }], project: null,
+          sections: [{ id: 'new', label: 'New', threads: [row(), ...(openBesideList ? [row(OTHER)] : [])] }],
+          self, machines: [machine(self, true), ...(remote ? [machine(owner, false, takesPriority)] : [])],
         } satisfies ListModel);
-        if (path === route) return Response.json({
-          serverSession: session, cursor: writes.length, row: row(),
-          thread: { thread_id: ID, project: PROJECT, subject: MESSAGE.subject, thread_name: null, resolved_at: null, messages: [MESSAGE] },
+        const id = path.startsWith(`/api/inbox/threads/${OTHER}`) ? OTHER : ID;
+        if (path === route || path === `/api/inbox/threads/${OTHER}`) return Response.json({
+          serverSession: session, cursor: writes.length, row: row(id),
+          thread: { thread_id: id, project: PROJECT, subject: row(id).subject, thread_name: null, resolved_at: null, messages: [{ ...MESSAGE, id, thread_id: id }] },
         } satisfies ThreadModel);
-        if (path === `${route}/attachments`) return Response.json({ serverSession: session, attachments: [], annotations: [] });
-        if (path === `${route}/seen`) return Response.json({ thread: row() });
+        if (path.endsWith('/attachments')) return Response.json({ serverSession: session, attachments: [], annotations: [] });
+        if (path.endsWith('/seen')) return Response.json({ thread: row(id) });
         return Response.json({}, { status: 404 });
       }) as typeof fetch;
       globalThis.EventSource = class extends EventTarget { close() {} } as unknown as typeof EventSource;
       const host = document.body.appendChild(document.createElement('div'));
       const root = createRoot(host);
-      const listRow = () => host.querySelector<HTMLButtonElement>(`.ib-listcol [data-thread-id="${ID}"]`);
+      const listRow = (id = ID) => host.querySelector<HTMLButtonElement>(`#ib-list [data-thread-id="${id}"]`);
       const inPriority = () => listRow()?.closest('[data-section-id]')?.getAttribute('data-section-id') === 'priority';
       try {
         act(() => root.render(<InboxApp />));
         await until(() => !!listRow(), 'the thread row');
         expect(press(document.body)).toBe(false);
         expect(writes).toEqual([]);
-        if (view === 'thread') {
-          act(() => listRow()!.click());
+        if (view === 'thread' || openBesideList) {
+          act(() => listRow(openBesideList ? OTHER : ID)!.click());
           await until(() => !!host.querySelector('section.ib-pane h2.ib-subject'), 'the open thread');
         }
         const target = () => {
@@ -108,7 +113,18 @@ for (const view of ['list', 'thread'] as const) {
         expect(press(input)).toBe(false);
         input.remove();
         expect(writes).toEqual([]);
-        if (location === 'older') {
+        if (view === 'thread' && location === 'local') {
+          const overlay = host.appendChild(document.createElement('div'));
+          overlay.innerHTML = '<div data-popover-layer><button>Minimize draft</button></div>';
+          expect(press(overlay.querySelector('button')!)).toBe(false);
+          overlay.innerHTML = `<div class="ib-listcol"><button data-reviews-kind="reviewed" data-row="${ID}">Reviewed pull request</button></div>`;
+          const review = overlay.querySelector('button')!;
+          act(() => review.focus());
+          expect(press(review)).toBe(false);
+          overlay.remove();
+          expect(writes).toEqual([]);
+        }
+        if (location === 'older' || !takesPriority) {
           expect(press(target())).toBe(false);
           expect(writes).toEqual([]);
           return;

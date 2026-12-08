@@ -3186,7 +3186,9 @@ function Inbox() {
   const threadKeyAction = (event: KeyboardEvent, key: 'e' | 'z' | 'archive' | 'listPriority' | 'threadPriority'): (() => void) | null => {
     if (event.defaultPrevented || isRepeatKey(event) || isComposingKey(event) || !singleKeysLive()) return null;
     if (keysRef.current.soundDialog === 'open' || keysRef.current.agentNoteOpen || keysRef.current.feedbackOpen || routeRef.current.guide) return null;
-    const target = event.target instanceof HTMLElement ? event.target : null;
+    const priorityKey = key === 'listPriority' || key === 'threadPriority';
+    const target = priorityKey ? keyTarget(event) : event.target instanceof HTMLElement ? event.target : null;
+    if (priorityKey && (inOverlay(target) || (target?.closest('.ib-listcol') && !target.closest('#ib-list')))) return null;
     if (target) {
       if (isEditableTarget(target)) return null;
       if (target.closest('dialog, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], iframe, .ib-view, [data-step-guard]')) return null;
@@ -3203,7 +3205,7 @@ function Inbox() {
     if (routeRef.current.page !== 'inbox') return null;
     // A row the keyboard is on wins over the thread open beside the list; a
     // row that merely holds focus (clicked, or put there after a mouse close) does not.
-    const rowEl = target?.closest('.ib-listcol [data-row]') ?? null;
+    const rowEl = target?.closest(priorityKey ? '#ib-list [data-row]' : '.ib-listcol [data-row]') ?? null;
     const rowId = rowEl && target && keyboardFocused(target) ? rowEl.getAttribute('data-row') : null;
     if (key === 'archive') {
       // Shift+E (approval "inbox-keyboard-keys-2026-11-07", item 2): Archive, as the menus' item, Z undoing it.
@@ -3212,7 +3214,7 @@ function Inbox() {
     }
     const threadId = rowId ?? (open && open.thread_id === routeRef.current.thread ? open.thread_id : null);
     if (!threadId) return null;
-    if (key === 'listPriority' || key === 'threadPriority') {
+    if (priorityKey) {
       if ((key === 'listPriority') !== (rowId !== null)) return null;
       const row = rowId ? rowOf(rowId) : openThreadRow;
       const action = row && machineTakes(row, machinesRef.current, 'priority') ? priorityAction(row) : null;
