@@ -2779,6 +2779,9 @@
         "place": {
           "$ref": "#/$defs/InboxAgentPlace"
         },
+        "worktree": {
+          "type": "string"
+        },
         "inbox_off": {
           "type": "boolean",
           "const": true
@@ -5291,6 +5294,9 @@
         "sketch": {
           "$ref": "#/$defs/InboxReplySketch"
         },
+        "own_words": {
+          "type": "string"
+        },
         "sent_from": {
           "anyOf": [
             {
@@ -7797,6 +7803,9 @@
             }
           ]
         },
+        "open_asks": {
+          "type": "number"
+        },
         "doing": {
           "anyOf": [
             {
@@ -8859,6 +8868,9 @@
         },
         "tag_colours": {
           "$ref": "#/$defs/InboxTagColours"
+        },
+        "tags_used": {
+          "type": "boolean"
         }
       },
       "required": [
