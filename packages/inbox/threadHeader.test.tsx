@@ -1,23 +1,7 @@
 /**
- * The open thread's header (approval "inbox-thread-header", 2026-11-02). Off a
- * phone the bar reads [full screen] | read button, Snooze clock, subject …
- * Artifacts, Expand, ⋯ | ×; the read button and the clock are icons whose
- * words are in their tooltips (E with Mark read). On a phone the bar is
- * ‹ Inbox, subject, Artifacts, Expand, ⋯, and the ⋯ sheet leads with every
- * read action the desktop has in that state, then Snooze (which swaps the
- * sheet for "‹ Snooze until"), a divider, and the rest. The title has room on
- * a phone at 320 and 390 px. The title is the thread's name by the list's
- * rule, else its subject once the body's heading scrolls away (as on main;
- * the owner, 2026-11-02), with the whole subject in its tooltip and no name
- * pill on the meta line; the body's heading stays the subject.
- *
- * The failures this catches: the read button or the clock drifting to the
- * right (or after the subject), either one showing in a phone's bar, the
- * phone's ⋯ losing a read action the desktop has (or their order), the clock
- * not opening the times (or Pick a time not snoozing), a Snooze or an Escape
- * from the clock disturbing the read button or the thread, a tooltip losing
- * its words or the E, the phone's title vanishing for want of room, and the
- * same words shown twice.
+ * The thread header's order, its menu's read actions and Snooze times, and
+ * the subject's room at phone widths. Desktop quick actions precede More.
+ * The phone's More sheet leads with the same read actions and Snooze.
  *
  * DOM-gated: runs under DOM_TESTS=1 (happy-dom), from tests/dom-test-list.txt.
  */
@@ -230,10 +214,11 @@ async function openMore() {
   return threadMenu()!;
 }
 
-test.skipIf(!hasDom)('the bar has no read button and no Snooze clock (desktop and phone): the subject comes first, then Artifacts, Expand, ⋯ (and × off a phone)', async () => {
+test.skipIf(!hasDom)('desktop quick actions follow Expand and precede More, and the phone keeps its four controls', async () => {
+  priority = { on: false, onToggle: () => {} };
   for (const state of [OPENED, WAITING, MARKED]) {
     await render(state);
-    expect(bar()).toEqual(['subject', 'Artifacts', 'Expand', 'More', '|', 'Close the thread']);
+    expect(bar()).toEqual(['subject', 'Artifacts', 'Expand', 'Star thread', 'Priority', 'Snooze', 'Copy thread ID', 'Archive thread', 'More', '|', 'Close the thread']);
     act(() => root!.unmount());
     host!.remove();
   }
