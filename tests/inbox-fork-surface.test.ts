@@ -1,18 +1,18 @@
 import { expect, test } from "bun:test";
-import { readSource, windowEntries } from "../packages/server/inbox-window-routes";
+import { readSource, windowRoutesFromCode } from "../packages/server/inbox-window-routes";
 import { inboxOwnSecretRefusal } from "../packages/shared/inbox/own-secrets";
 
 test("the Inbox window has no Run or Secret route", () => {
-  const routes = windowEntries();
+  const { routes } = windowRoutesFromCode();
   expect(routes).toContain("/api/inbox/health");
   expect(routes).not.toContain("/api/inbox/messages/:id/run");
   expect(routes).not.toContain("/api/inbox/messages/:id/secret");
 });
 
 test("the Inbox window has no rendered HTML comment page route", () => {
-  const routes = windowEntries();
+  const { routes, families } = windowRoutesFromCode();
   expect(routes).toContain("/api/inbox/health");
-  expect(routes.filter((route) => route.startsWith("/api/inbox/embed-pages"))).toEqual([]);
+  expect([...routes, ...families].filter((route) => route.startsWith("/api/inbox/embed-pages"))).toEqual([]);
 });
 
 test("legacy file vault values remain guarded", () => {
