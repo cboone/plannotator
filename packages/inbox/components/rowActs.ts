@@ -1,16 +1,14 @@
-/**
- * What a list row's hover actions can do beyond Mark read, Mark unread, Send now and Unarchive (the row's own
- * props): Archive, and Snooze's times. The list's row menu (RowMenu.tsx `ThreadRowMenu`) gives them, so the hover
- * buttons offer exactly what the menu offers for that row and act as its items do (the same write, the same toast and
- * Undo, focus following a row that leaves). One object for the whole list, the same for its life: a row reads it only
- * when its buttons mount (on hover or focus), so the rows are never drawn again for it.
- */
 import { createContext } from 'react';
 import type { InboxListRow } from '@plannotator/core/inbox-types';
+import type { RowMenuAction } from '../rowMenu';
 
 export interface RowActs {
-  /** Whether the row's menu offers Archive and Snooze for this row now. */
-  offers: (row: InboxListRow) => { archive: boolean; snooze: boolean };
+  forRow: (id: string) => { row: InboxListRow; actions: RowMenuAction[] } | null;
+  onAction: (row: InboxListRow, action: RowMenuAction) => unknown;
+  follow: (id: string, force?: boolean) => void;
+  snoozeBlockedOf?: (row: InboxListRow) => { name: string } | null;
+  onSnoozeBlocked?: (row: InboxListRow) => void;
+  snoozesOf?: (row: InboxListRow) => boolean;
   /** The menu's Archive on this row. */
   archive: (row: InboxListRow) => void;
   /** The row's menu, opened at its Snooze times under `from` (H's menu): nothing is snoozed until a time is picked. */

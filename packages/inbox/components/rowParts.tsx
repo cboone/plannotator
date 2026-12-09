@@ -419,7 +419,7 @@ const FOCUS = 2;
 const HELD = 4;
 
 /**
- * A row and its quiet hover actions (RowHoverActs.tsx): Archive and Snooze where the row's menu offers them, and its
+ * A row and its quiet hover actions (RowHoverActs.tsx): the actions the row's menu offers, and its
  * own action, Mark read on a bold row that waits on the person, Mark unread on a read row (markRead.ts
  * `canMarkUnread`), Send now, or Unarchive, shown on hover or keyboard focus where the count and time are. They
  * never open the thread. They are the row's siblings (a button cannot hold a button).
@@ -514,8 +514,7 @@ export function RowWithAction({
           event.currentTarget.removeAttribute(TOUCH);
           setOn((f) => f | FOCUS);
         }
-        // Tab from the row onto its own action, its one Tab stop (Archive and Snooze are not: Tab costs a row what its
-        // one pill did) (focus fix 1): the actions show only while the row has keyboard focus, and focus leaves the
+        // Tab from the row onto its first action: the actions show only while the row has keyboard focus, and focus leaves the
         // row before it reaches them, so the browser's own Tab finds them gone and drops focus on the page. The
         // wrapper holds them shown (`data-action-focus`) until focus leaves them; Shift+Tab back is the browser's.
         if (event.key !== 'Tab' || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;

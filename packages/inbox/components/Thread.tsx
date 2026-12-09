@@ -4576,7 +4576,6 @@ export function ThreadPane({ inReviews = false, reviewView = null, onInReviews, 
             )}
           </>
         )}
-        {/* The bar: the subject first, then icons with tooltips (approval "inbox-thread-artifacts"): Artifacts, Expand / Fold all, ⋯ More (read actions, Snooze, Archive), the close. */}
         {phone && artifactsOn ? null : (
           <>
             {/* The thread's title, always in the bar and nowhere in the body (the owner, 2026-11-15): its name (the list's
@@ -4633,6 +4632,7 @@ export function ThreadPane({ inReviews = false, reviewView = null, onInReviews, 
             )}
             <ThreadMore
               {...copyHost}
+              showActions={!artifactsOn}
               pin={onPin ? { pinned: pinShown, onToggle: togglePin } : undefined}
               priority={priority}
               markRead={menuMarkRead}

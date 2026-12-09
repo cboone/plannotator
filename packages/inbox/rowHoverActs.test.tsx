@@ -1,11 +1,10 @@
 /**
- * A list row's hover actions (components/RowHoverActs.tsx, drawn by rowParts.tsx `RowWithAction`): Archive, Snooze
- * and the row's own action (Mark read, Mark unread, Send now, Unarchive), as plain icon buttons.
+ * The hover actions drawn by RowWithAction on the real list.
  *
  * Proved on the real list with rows a real store gives: the buttons exist only while a mouse
  * is on the row or focus is in it (a long list holds none), a touch or a phone's row never draws them, picking rows
  * draws none, each button does what the row menu's item does (Archive is the menu's write; the clock opens the menu at
- * its Snooze times and snoozes nothing until a time is picked), and a Tab from the row reaches its own action alone.
+ * its Snooze times and snoozes nothing until a time is picked), and a Tab from the row reaches the action buttons.
  *
  * DOM-gated: runs under DOM_TESTS=1 (happy-dom), from tests/dom-test-list.txt.
  */
@@ -28,7 +27,9 @@ const { SidebarProvider } = (hasDom ? await import('./shell/sidebar') : {}) as t
 const { RowWithAction } = (hasDom ? await import('./components/rowParts') : {}) as typeof import('./components/rowParts');
 
 const AGENT: Extract<InboxAuthor, { kind: 'agent' }> = { kind: 'agent', host: 'claude-code', session: 'ses_a', name: null };
-const ACTION_BUTTONS = '[data-row-archive], [data-row-snooze], [data-row-mark-read], [data-row-mark-unread], [data-row-send-now], [data-row-unarchive]';
+const ACTION_BUTTONS = '[data-row-actions] button';
+const SHORTCUT_BUTTONS = ['Star thread', 'Priority', 'Copy thread ID', 'Archive', 'Snooze'];
+const NO_PINS = new Set<string>();
 
 const dirs: string[] = [];
 let root: Root | null = null;
@@ -82,11 +83,12 @@ function drawList(sections: InboxListSection[], opts: { phone?: boolean; selecte
       <InboxList
         title="Inbox"
         path={null}
-        sections={sections}
+        sections={sections.map((section) => ({ ...section, threads: section.threads.map((row) => ({ ...row, priority: row.priority ?? null })) }))}
         filtered={false}
         narrow={false}
         phone={opts.phone}
         selectedThreadId={opts.selected ?? null}
+        pinned={NO_PINS}
         tagColours={opts.tinted ? { show: true, tintOf: (row) => (row.thread_id === opts.tinted ? { colour: 'green', name: 'release', also: [] } : null) } : undefined}
         notice={null}
         onShowNew={() => {}}
@@ -139,11 +141,11 @@ describe.if(hasDom)("a list row's hover actions", () => {
     const { el } = drawList(inboxListSections(store.listRows()));
     expect(names(el, ids.asked)).toEqual([]);
     hover(rowButton(el, ids.asked));
-    expect(names(el, ids.asked)).toEqual(['Archive', 'Snooze', 'Mark read']);
+    expect(names(el, ids.asked)).toEqual([...SHORTCUT_BUTTONS, 'Mark read']);
     unhover(wrapper(el, ids.asked));
     expect(names(el, ids.asked)).toEqual([]);
     hover(rowButton(el, ids.read));
-    expect(names(el, ids.read)).toEqual(['Archive', 'Snooze', 'Mark unread']);
+    expect(names(el, ids.read)).toEqual([...SHORTCUT_BUTTONS, 'Mark unread']);
     unhover(wrapper(el, ids.read));
     // A scroll under a pointer at rest: the row moves away with only the mouse's boundary events.
     hover(rowButton(el, ids.read));
@@ -200,7 +202,7 @@ describe.if(hasDom)("a list row's hover actions", () => {
     expect(document.querySelector(`[data-row-menu="${ids.read}"]`)).not.toBeNull();
     // The pointer leaves the row for the menu (twice: the pointer's and the mouse's boundary events).
     unhover(wrapper(el, ids.read));
-    expect(names(el, ids.read)).toEqual(['Archive', 'Snooze', 'Mark unread']);
+    expect(names(el, ids.read)).toEqual([...SHORTCUT_BUTTONS, 'Mark unread']);
     act(() => {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     });
@@ -211,39 +213,38 @@ describe.if(hasDom)("a list row's hover actions", () => {
     expect(names(el, ids.read)).toEqual([]);
   });
 
-  test("a Tab from the focused row reaches only its own action: one extra Tab stop, as the row's one pill was", () => {
+  test("a Tab from the focused row reaches its actions, and leaving the row hides them", () => {
     const { store, ids } = seed();
     const { el } = drawList(inboxListSections(store.listRows()));
     const row = rowButton(el, ids.read);
     act(() => row.focus());
-    expect(names(el, ids.read)).toEqual(['Archive', 'Snooze', 'Mark unread']);
-    // The row's Tab stops: the row and its own action. Archive and Snooze are the pointer's.
-    const stops = [...wrapper(el, ids.read).querySelectorAll<HTMLElement>('button, [tabindex]')].filter((b) => b.tabIndex >= 0);
-    expect(stops).toEqual([row, button(el, ids.read, 'data-row-mark-unread')!]);
+    expect(names(el, ids.read)).toEqual([...SHORTCUT_BUTTONS, 'Mark unread']);
+    const actions = [...wrapper(el, ids.read).querySelectorAll<HTMLButtonElement>(ACTION_BUTTONS)];
+    expect(actions.every((action) => action.tabIndex === 0)).toBe(true);
     act(() => {
       row.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
     });
-    expectFocusOn(button(el, ids.read, 'data-row-mark-unread'), 'the Mark unread button');
+    expectFocusOn(actions[0]!, 'the first action');
     expect(wrapper(el, ids.read).hasAttribute('data-action-focus')).toBe(true);
-    expect(names(el, ids.read)).toEqual(['Archive', 'Snooze', 'Mark unread']);
+    expect(names(el, ids.read)).toHaveLength(6);
     // Focus leaves the row: they go.
     act(() => (document.activeElement as HTMLElement).blur());
     expect(wrapper(el, ids.read).hasAttribute('data-action-focus')).toBe(false);
     expect(names(el, ids.read)).toEqual([]);
   });
 
-  test('a row with no action of its own keeps the one Tab stop: Tab is the browser\'s, never Archive', () => {
+  test('a row with no read action still offers its menu actions to the keyboard', () => {
     const { store, ids } = seed();
     const { el } = drawList(inboxListSections(store.listRows()), { own: false });
     const row = rowButton(el, ids.read);
     act(() => row.focus());
-    expect(names(el, ids.read)).toEqual(['Archive', 'Snooze']);
+    expect(names(el, ids.read)).toEqual(SHORTCUT_BUTTONS);
     const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
     act(() => {
       row.dispatchEvent(tab);
     });
-    expect(tab.defaultPrevented).toBe(false);
-    expectFocusOn(row, 'the row');
+    expect(tab.defaultPrevented).toBe(true);
+    expectFocusOn(button(el, ids.read, 'data-row-star'), 'the Star button');
   });
 
   test('Archive by its button beside an open thread: the row leaves and focus goes to the row in its slot, not the page', () => {
@@ -279,14 +280,14 @@ describe.if(hasDom)("a list row's hover actions", () => {
     act(() => {
       row.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', bubbles: true, cancelable: true }));
     });
-    expect(names(el, ids.read)).toEqual(['Archive', 'Snooze', 'Mark unread']);
+    expect(names(el, ids.read)).toEqual([...SHORTCUT_BUTTONS, 'Mark unread']);
     // Focus a mouse press gives still draws them.
     act(() => row.blur());
     act(() => {
       row.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse', clientX: 10, clientY: 10 }));
     });
     act(() => row.focus());
-    expect(names(el, ids.read)).toEqual(['Archive', 'Snooze', 'Mark unread']);
+    expect(names(el, ids.read)).toEqual([...SHORTCUT_BUTTONS, 'Mark unread']);
   });
 
   test("on a tag-coloured row the buttons' ground carries the row's tint, so it is the row's own fill", () => {
@@ -318,7 +319,7 @@ describe.if(hasDom)("a list row's hover actions", () => {
     store.setDeliveryPresence({ connection: (s) => (s === 'ses_busy' ? { busy: true, send_now: true } : null), askerLive: () => true, waitOf: () => ({ since, autoSince: null }) });
     const { el, calls } = drawList(inboxListSections(store.listRows()));
     hover(rowButton(el, asked.thread_id));
-    expect(names(el, asked.thread_id)).toEqual(['Archive', 'Snooze', 'Send now']);
+    expect(names(el, asked.thread_id)).toEqual([...SHORTCUT_BUTTONS, 'Send now']);
     const sendNow = button(el, asked.thread_id, 'data-row-send-now')!;
     expect(sendNow.textContent?.trim()).toBe('');
     act(() => sendNow.click());
