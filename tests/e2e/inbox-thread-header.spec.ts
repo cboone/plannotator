@@ -232,6 +232,18 @@ test('desktop beside the list: the subject leads, ⋯ More (Mark read and Snooze
   await expect(pane.locator('[data-thread-more]')).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(pane.getByRole('button', { name: 'Close the thread' })).toBeFocused();
+
+  const snooze = pane.locator('[data-thread-snooze]');
+  await snooze.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-thread-snooze-menu] [data-snooze-choice]').first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(snooze).toBeFocused();
+  await pane.locator('[data-thread-more]').focus();
+  await page.keyboard.press('h');
+  await expect(page.locator('[data-thread-snooze-menu] [data-snooze-choice]').first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(pane.locator('[data-thread-more]')).toBeFocused();
 });
 
 test('Archive from the ⋯ menu or phone sheet closes the thread, removes its row, and offers Undo', async ({ browser }) => {
