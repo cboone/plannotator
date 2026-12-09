@@ -46,7 +46,7 @@ export function RowHoverActs({ row: drawn, label, recipient, primary, tint, onPr
     <div className="ib-ract ib-racts" data-row-actions="" {...tintProps(tint)}>
       {acts && pin && <ThreadActionButton surface="row" action="star" label={`Star thread: ${label}`} tip={pin === 'unpin' ? 'Unstar thread' : 'Star thread'} pressed={pin === 'unpin'} icon="star" onClick={() => acts.onAction(row, pin)} />}
       {acts && priority && (
-        <ThreadActionButton surface="row" action="priority" label={`Priority: ${label}`} tip={priority === 'priority-add' ? 'Add to Priority' : 'Remove from Priority'} pressed={priority === 'priority-remove'} keys={archive ? priorityKeys : undefined} icon="toTop" onClick={() => {
+        <ThreadActionButton surface="row" action="priority" label={`Priority: ${label}`} tip={priority === 'priority-add' ? 'Add to Priority' : 'Remove from Priority'} pressed={priority === 'priority-remove'} keys={archive ? priorityKeys : undefined} icon={priority === 'priority-remove' ? 'toBottom' : 'toTop'} onClick={() => {
           acts.follow(row.thread_id, true);
           acts.onAction(row, priority);
         }} />

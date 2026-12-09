@@ -535,7 +535,7 @@ export function ThreadMore(
       {props.showActions && !phone && (
         <div className="ib-thread-acts" data-thread-actions="">
           {pin && <ThreadActionButton surface="thread" action="star" label="Star thread" tip={pin.pinned ? 'Unstar thread' : 'Star thread'} pressed={pin.pinned} icon="star" onClick={pin.onToggle} />}
-          {priority && <ThreadActionButton surface="thread" action="priority" label="Priority" tip={priority.on ? 'Remove from Priority' : 'Add to Priority'} pressed={priority.on} keys={archive?.archived ? undefined : priorityKeys} icon="toTop" onClick={priority.onToggle} />}
+          {priority && <ThreadActionButton surface="thread" action="priority" label="Priority" tip={priority.on ? 'Remove from Priority' : 'Add to Priority'} pressed={priority.on} keys={archive?.archived ? undefined : priorityKeys} icon={priority.on ? 'toBottom' : 'toTop'} onClick={priority.onToggle} />}
           {snooze && <ThreadActionButton surface="thread" action="snooze" label="Snooze" tip={snooze.blocked ? `Snooze: update ${snooze.blocked.name} first` : 'Snooze…'} keys={snooze.blocked ? undefined : snoozeKeys} icon="clock" onClick={snooze.blocked?.onPress ?? ((event) => {
             toField.current = false;
             snoozeButton.current = event.currentTarget;
