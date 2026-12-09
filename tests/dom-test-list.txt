@@ -120,6 +120,7 @@ packages/inbox/coordinator/coordinatorScreen.test.tsx
 packages/inbox/coordinator/coordinatorSentThread.test.tsx
 packages/inbox/coordinator/coordinatorSettings.test.tsx
 packages/inbox/coordinator/coordinatorStartedThread.test.tsx
+packages/inbox/coordinator/coordinatorStopMenus.test.tsx
 packages/inbox/coordinator/presenceClear.test.tsx
 packages/inbox/fileViewClean.test.tsx
 packages/inbox/documentContents.test.tsx
@@ -172,6 +173,8 @@ packages/inbox/components/stalePageNotice.test.tsx
 packages/inbox/components/reconnectingLine.test.tsx
 packages/inbox/thread/reconnectFoot.test.tsx
 packages/inbox/thread/reconnectHang.test.tsx
+packages/inbox/thread/questionsOnlyView.test.tsx
+packages/inbox/thread/questionsOnlyWays.test.tsx
 packages/inbox/fileCommentsUnsaved.test.ts
 packages/inbox/components/FieldVoice.test.tsx
 packages/inbox/components/inboxLabelsCase.test.tsx
@@ -541,6 +544,7 @@ packages/review-editor/edit/discardRestoreRender.test.tsx
 packages/review-editor/edit/selectionActionPopover.test.ts
 packages/review-editor/components/AllFilesCodeView.lifecycle.test.tsx
 packages/review-editor/components/AllFilesCodeView.flushTrailing.test.tsx
+packages/review-editor/components/AllFilesCodeView.blankContextRows.test.tsx
 packages/review-editor/components/AllFilesCodeView.hostLineNotes.test.tsx
 packages/review-editor/components/AllFilesCodeView.hostSemantic.test.tsx
 packages/review-editor/components/AllFilesCodeView.semanticDrawGuard.test.tsx
@@ -1112,6 +1116,7 @@ packages/inbox/projectIconSets.test.tsx
 packages/inbox/animateProjectIconProject.test.tsx
 packages/inbox/projectTagsFilter.test.tsx
 packages/inbox/tagWritesPending.test.tsx
+packages/inbox/tagsHiddenUntilUsed.test.tsx
 packages/ui/components/Viewer.footnotesAutolinks.test.tsx
 packages/inbox/markAllReadList.test.tsx
 packages/ui/hooks/useFenceTheme.page.test.tsx
@@ -1133,6 +1138,7 @@ packages/inbox/commentBoxFiles.test.tsx
 packages/inbox/commentRowFiles.test.tsx
 packages/inbox/sidebarStickyHeadings.test.tsx
 packages/inbox/grid/gridPage.test.tsx
+packages/inbox/grid/gridNotice.test.tsx
 packages/inbox/grid/gridPicks.test.tsx
 packages/inbox/listNudge.test.tsx
 packages/inbox/titleFilter.test.tsx
