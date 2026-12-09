@@ -232,6 +232,8 @@ interface SeenSession {
   ask?: boolean;
   /** The working folder its poll named (`project_path`), as sent; null when it sent none. */
   cwd: string | null;
+  /** The linked git worktree of its project's repository it works in, by its folder's name; absent or null: the main checkout, or none. */
+  worktree?: string | null;
   /**
    * Where the session started (`session_folder`, the Claude Code mod's
    * `$.session.root()` as it was at session start): the folder its
@@ -426,7 +428,8 @@ export const STALE_IDLE_MS = 5_000;
 export function createInboxLiveSessions(options: {
   store: InboxStore;
   serverSession: string;
-  resolveRoot: (path: string) => Promise<string>;
+  /** Its project's root; with `worktree` and `linked` (inbox-project-root.ts), the linked worktree it works in too. */
+  resolveRoot: (path: string) => Promise<string | { root: string; worktree: string | null; linked?: true }>;
   now?: () => number;
   /**
    * Whether a session on `host` that loaded `plugin` (null: its poll sent
@@ -451,6 +454,12 @@ export function createInboxLiveSessions(options: {
    * session never "ends" for want of a poll: only `dead` ends it.
    */
   wakeOnlyStatus?: (session: string) => "alive" | "dead" | null;
+  /**
+   * A session the Inbox wakes itself that is known to be there now, however long since its last call (an agy CLI
+   * conversation whose hand-over is valid and whose agy runs: inbox-antigravity-handovers.ts): live past
+   * `INBOX_WAKE_ONLY_LIVE_MS`. Called per entry on each list read: in memory, no file read.
+   */
+  wakeOnlyHeld?: (session: string) => boolean;
   /** A session on another linked computer, live there as that computer last said (inbox-far-tags.ts). */
   farLive?: (session: string) => boolean;
   /** A session on another linked computer, as its computer last said (inbox-far-tags.ts): Send now reaches it there. */
@@ -507,9 +516,12 @@ export function createInboxLiveSessions(options: {
    * and a session agrees with where its sends land (a linked worktree's
    * session is in its main repository's project).
    */
-  const rootOf = (path: unknown): Promise<string | null> => {
-    if (typeof path !== "string" || !path) return Promise.resolve(null);
-    return options.resolveRoot(path).catch(() => null);
+  const rootOf = async (path: unknown): Promise<{ root: string; worktree: string | null } | null> => {
+    if (typeof path !== "string" || !path) return null;
+    const found = await options.resolveRoot(path).catch(() => null);
+    if (found === null || typeof found === "string") return found === null ? null : { root: found, worktree: null };
+    // A linked worktree (not its repository's main checkout) by its folder's name only: nothing outside the project is kept.
+    return { root: found.root, worktree: found.linked && found.worktree && found.worktree !== found.root ? basename(found.worktree) || null : null };
   };
 
   /**
@@ -671,7 +683,8 @@ export function createInboxLiveSessions(options: {
   /** A poll arrived: the session is live, and says where it works. Returns the call to make when the poll answers. */
   const pollStarted = async (session: string, host: string, body: Record<string, unknown>): Promise<() => void> => {
     const at = now();
-    const root = await rootOf(body.project_path);
+    const resolved = await rootOf(body.project_path);
+    const root = resolved?.root ?? null;
     const entry: SeenSession = sessions.get(session) ?? {
       host,
       root,
@@ -726,7 +739,10 @@ export function createInboxLiveSessions(options: {
     if (typeof body.project_path === "string" && body.project_path) entry.cwd = body.project_path;
     const folder = parseSessionFolder(body.session_folder);
     if (folder) entry.folder = folder;
-    if (root !== null) entry.root = root;
+    if (resolved !== null) {
+      entry.root = resolved.root;
+      entry.worktree = resolved.worktree;
+    }
     const started = finiteMs(body.started_at) ?? entry.startedAt;
     // The earliest of: what this Inbox kept (on disk too), this start, and the first start its connection kept.
     const first = Math.min(entry.firstSeen ?? entry.startedAt, started, firstSeen.get(session)?.first ?? started, finiteMs(body[INBOX_FIRST_STARTED_POLL_FIELD]) ?? started);
@@ -785,7 +801,8 @@ export function createInboxLiveSessions(options: {
 
   const isLive = (entry: SeenSession) =>
     entry.wakeOnly !== undefined
-      ? (entry.pinned === true || now() - entry.lastSeen <= INBOX_WAKE_ONLY_LIVE_MS) && options.wakeOnlyStatus?.(entry.wakeOnly) !== "dead"
+      ? (entry.pinned === true || now() - entry.lastSeen <= INBOX_WAKE_ONLY_LIVE_MS || options.wakeOnlyHeld?.(entry.wakeOnly) === true) &&
+        options.wakeOnlyStatus?.(entry.wakeOnly) !== "dead"
       : entry.holding > 0 || now() - entry.lastSeen <= INBOX_SESSION_LIVE_MS;
 
   /**
@@ -852,11 +869,13 @@ export function createInboxLiveSessions(options: {
   /**
    * A session the Inbox wakes itself (Codex) called an Inbox tool: it is live
    * (New message, compose and tags offer it), in the project its
-   * `project_path` names. Never over a session whose connection polls.
+   * `project_path` names. Never over a session whose connection polls. `place`: where it lives (an agy CLI
+   * hand-over's Rex pane); absent leaves what was said before.
    */
-  const seenWakeOnly = async (session: string, host: string, projectPath: unknown): Promise<void> => {
+  const seenWakeOnly = async (session: string, host: string, projectPath: unknown, said: { place?: InboxPlace | null } = {}): Promise<void> => {
     if (!session) return;
-    const root = await rootOf(projectPath);
+    const resolved = await rootOf(projectPath);
+    const root = resolved?.root ?? null;
     const at = now();
     const known = sessions.get(session);
     if (known && known.wakeOnly === undefined) return;
@@ -880,8 +899,12 @@ export function createInboxLiveSessions(options: {
       wakeOnly: session,
     };
     entry.lastSeen = at;
-    if (root !== null) entry.root = root;
+    if (resolved !== null) {
+      entry.root = resolved.root;
+      entry.worktree = resolved.worktree;
+    }
     if (typeof projectPath === "string" && projectPath) entry.cwd = projectPath;
+    if (said.place !== undefined) entry.place = said.place;
     if (options.sessionOff) setInboxOff(entry, options.sessionOff(session));
     sessions.set(session, entry);
   };
@@ -1095,6 +1118,8 @@ export function createInboxLiveSessions(options: {
     polls: boolean;
     /** The app it runs in when not its host's own (Oh My Pi). */
     runtime?: InboxAgentRuntime;
+    /** The linked worktree it works in, by its folder's name (`SeenSession.worktree`); absent in the main checkout. */
+    worktree?: string;
   }[] => {
     const out = [];
     for (const [session, entry] of sessions) {
@@ -1114,6 +1139,7 @@ export function createInboxLiveSessions(options: {
         // Its name where it has one: the name given in its host, else the title its host generated.
         label: entry.label ?? entry.title ?? null,
         ...runtimeField(entry),
+        ...(entry.worktree ? { worktree: entry.worktree } : {}),
       });
     }
     return out;

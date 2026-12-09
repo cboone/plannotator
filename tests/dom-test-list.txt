@@ -59,6 +59,7 @@ packages/ui/components/chat/chatSanitizer.dom.test.ts
 packages/ui/components/chat/chatRichMarkdown.dom.test.tsx
 packages/ui/components/chat/chatKeepBlankLines.dom.test.tsx
 packages/review-editor/hooks/useAIChat.newChat.test.tsx
+packages/review-editor/components/AIConfigBar.choice.dom.test.tsx
 packages/ui/hooks/useAgentSettings.dom.test.tsx
 packages/ui/utils/codeHighlight.test.ts
 packages/ui/utils/codeHighlight.deferral.test.ts
@@ -119,6 +120,7 @@ packages/inbox/coordinator/coordinatorScreen.test.tsx
 packages/inbox/coordinator/coordinatorSentThread.test.tsx
 packages/inbox/coordinator/coordinatorSettings.test.tsx
 packages/inbox/coordinator/coordinatorStartedThread.test.tsx
+packages/inbox/coordinator/coordinatorStopMenus.test.tsx
 packages/inbox/coordinator/presenceClear.test.tsx
 packages/inbox/fileViewClean.test.tsx
 packages/inbox/documentContents.test.tsx
@@ -171,6 +173,8 @@ packages/inbox/components/stalePageNotice.test.tsx
 packages/inbox/components/reconnectingLine.test.tsx
 packages/inbox/thread/reconnectFoot.test.tsx
 packages/inbox/thread/reconnectHang.test.tsx
+packages/inbox/thread/questionsOnlyView.test.tsx
+packages/inbox/thread/questionsOnlyWays.test.tsx
 packages/inbox/fileCommentsUnsaved.test.ts
 packages/inbox/components/FieldVoice.test.tsx
 packages/inbox/components/inboxLabelsCase.test.tsx
@@ -216,6 +220,7 @@ packages/inbox/soundSettings.test.tsx
 packages/inbox/pressLooks.test.ts
 packages/inbox/notifyHook.test.tsx
 packages/inbox/notificationStates.test.tsx
+packages/inbox/notificationTurnOn.test.tsx
 packages/inbox/attachmentStepping.test.tsx
 packages/inbox/imageZoom.test.tsx
 packages/inbox/fullView.test.tsx
@@ -339,6 +344,7 @@ packages/inbox/firstRunNotifications.test.tsx
 packages/inbox/tour.test.tsx
 packages/inbox/tailnetOwner.test.tsx
 packages/inbox/sentReply.test.tsx
+packages/inbox/sentFeedback.test.tsx
 packages/inbox/skillHighlightSent.test.ts
 packages/inbox/tagHighlightSent.test.tsx
 packages/inbox/threadFoot.test.tsx
@@ -398,6 +404,7 @@ packages/inbox/threadLinksDrawn.test.tsx
 packages/inbox/writerRefRepo.test.tsx
 packages/inbox/sentQuestionLocked.test.tsx
 packages/inbox/perfMarks.test.ts
+packages/inbox/perfBreakdown.test.ts
 packages/inbox/themeToggle.test.tsx
 packages/inbox/sidebarUpdateDot.test.tsx
 packages/inbox/sidebarSections.test.tsx
@@ -524,6 +531,7 @@ packages/review-editor/App.semanticSwitch.test.tsx
 packages/review-editor/App.fileContentOnce.test.tsx
 packages/review-editor/components/ReviewPanelToggle.test.tsx
 packages/review-editor/App.commitsJj.test.tsx
+packages/review-editor/components/CommitsPanel.range.test.tsx
 packages/review-editor/App.emptyDiffSwitch.test.tsx
 packages/review-editor/App.sessionTitle.test.tsx
 packages/review-editor/App.diffLoadFailure.test.tsx
@@ -536,6 +544,7 @@ packages/review-editor/edit/discardRestoreRender.test.tsx
 packages/review-editor/edit/selectionActionPopover.test.ts
 packages/review-editor/components/AllFilesCodeView.lifecycle.test.tsx
 packages/review-editor/components/AllFilesCodeView.flushTrailing.test.tsx
+packages/review-editor/components/AllFilesCodeView.blankContextRows.test.tsx
 packages/review-editor/components/AllFilesCodeView.hostLineNotes.test.tsx
 packages/review-editor/components/AllFilesCodeView.hostSemantic.test.tsx
 packages/review-editor/components/AllFilesCodeView.semanticDrawGuard.test.tsx
@@ -1023,6 +1032,7 @@ packages/ui/components/CodeSnippetPreview.lineClick.test.tsx
 packages/review-editor/live/live.dom.test.tsx
 packages/review-editor/components/minimap/DiffMinimap.sync.test.tsx
 packages/ui/components/AgentsTab.launch.dom.test.tsx
+packages/ui/components/AgentsTab.antigravity.dom.test.tsx
 packages/ui/hooks/useLaunchConfig.dom.test.tsx
 packages/review-editor/components/image-diff/ImageStage.test.tsx
 packages/review-editor/components/image-diff/imageSizes.test.tsx
@@ -1106,6 +1116,7 @@ packages/inbox/projectIconSets.test.tsx
 packages/inbox/animateProjectIconProject.test.tsx
 packages/inbox/projectTagsFilter.test.tsx
 packages/inbox/tagWritesPending.test.tsx
+packages/inbox/tagsHiddenUntilUsed.test.tsx
 packages/ui/components/Viewer.footnotesAutolinks.test.tsx
 packages/inbox/markAllReadList.test.tsx
 packages/ui/hooks/useFenceTheme.page.test.tsx
@@ -1127,6 +1138,7 @@ packages/inbox/commentBoxFiles.test.tsx
 packages/inbox/commentRowFiles.test.tsx
 packages/inbox/sidebarStickyHeadings.test.tsx
 packages/inbox/grid/gridPage.test.tsx
+packages/inbox/grid/gridNotice.test.tsx
 packages/inbox/grid/gridPicks.test.tsx
 packages/inbox/listNudge.test.tsx
 packages/inbox/titleFilter.test.tsx
