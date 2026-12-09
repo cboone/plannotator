@@ -209,8 +209,7 @@ test("the header's ⋯ Snooze: Pick a time, two lists by mouse, wheel and keys; 
   const { page, threads } = world;
   await row(page, threads.release).click();
   await expect(page).toHaveURL(new RegExp(`thread=${threads.release}`));
-  // No clock in the bar: Snooze is in ⋯, after the read action; it swaps the menu in place for "‹ Snooze until".
-  await expect(page.locator('.ib-phead [data-thread-snooze]')).toHaveCount(0);
+  await expect(page.locator('.ib-phead [data-thread-snooze]')).toBeVisible();
   await page.locator('[data-thread-more]').click();
   await page.locator('[data-thread-menu] [data-thread-snooze-item]').click();
   const menu = page.locator('[data-thread-snooze-menu]');
