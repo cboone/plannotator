@@ -29,5 +29,13 @@ export const inboxListShortcuts = defineShortcutScope({
       section: 'List',
       displayOrder: 7,
     },
+    priority: {
+      // App.tsx dispatches from the thread scope, which also handles the list's focused row.
+      description: 'Add to or remove from Priority',
+      bindings: ['Shift+P'],
+      section: 'List',
+      preventDefault: true,
+      displayOrder: 5.3,
+    },
   },
 });

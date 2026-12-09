@@ -65,6 +65,7 @@ export const MAP_COLUMNS: MapGroup[][] = [
         { keys: [thread('markRead')] },
         { keys: [thread('archive')] },
         { keys: [thread('snooze')] },
+        { keys: [list('priority')], also: [thread('priority')] },
         { keys: [thread('undo')] },
         { label: 'Row, card or message menu', keys: [list('rowMenu')], also: [thread('messageMenu')] },
         { keys: arrows(board, 'move') },

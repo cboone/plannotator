@@ -10,7 +10,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { htmlAnnotateShortcuts, listRegistryShortcuts, matchesShortcutBinding, validateShortcutRegistry } from '@plannotator/ui/shortcuts';
-import { buildInboxShortcutRegistry, INBOX_SHORTCUT_EXTRAS, inboxAppShortcuts, inboxFileViewerShortcuts, inboxSearchShortcuts, inboxShortcutRegistry, inboxSurface, inboxThreadShortcuts, isBareBinding, type InboxShortcutExtras } from './shortcuts';
+import { buildInboxShortcutRegistry, INBOX_SHORTCUT_EXTRAS, inboxAppShortcuts, inboxFileViewerShortcuts, inboxListShortcuts, inboxSearchShortcuts, inboxShortcutRegistry, inboxSurface, inboxThreadShortcuts, isBareBinding, type InboxShortcutExtras } from './shortcuts';
 
 const COMBOS: InboxShortcutExtras[] = [false, true].flatMap((slashSearch) =>
   [false, true].flatMap((goTo) => [false, true].map((readFromList) => ({ slashSearch, goTo, readFromList }))),
@@ -19,15 +19,17 @@ const COMBOS: InboxShortcutExtras[] = [false, true].flatMap((slashSearch) =>
 /**
  * The single keys the owner approved; each extra adds its own. Shift+E, H, Shift+O, C, G P and G D: approval
  * "inbox-keyboard-keys-2026-11-07" (H for Snooze, as that approval's fallback: B is G B's second key). Shift+R
- * (Refresh): approval "inbox-refresh-key".
+ * (Refresh): approval "inbox-refresh-key". Shift+P (Priority): approval q-f04407df.
  */
 function approvedBare(extras: InboxShortcutExtras): string[] {
-  const core = ['E', 'Shift+E', 'Z', 'R', 'Shift+R', 'J', 'K', 'Shift+J', 'Shift+K', 'N', 'O', 'Shift+O', 'Q', 'F', 'H', 'C', '?', '[', ']'];
+  const core = ['E', 'Shift+E', 'Shift+P', 'Z', 'R', 'Shift+R', 'J', 'K', 'Shift+J', 'Shift+K', 'N', 'O', 'Shift+O', 'Q', 'F', 'H', 'C', '?', '[', ']'];
   return [...core, ...(extras.slashSearch ? ['/'] : []), ...(extras.goTo ? ['G I', 'G B', 'G P', 'G D', 'G S'] : [])].sort();
 }
 
 function bareBindings(registry: ReturnType<typeof buildInboxShortcutRegistry>): string[] {
   return listRegistryShortcuts(registry)
+    // The list and thread share one Priority action, with mutually exclusive targets.
+    .filter(({ scopeId, actionId }) => scopeId !== inboxThreadShortcuts.id || actionId !== 'priority')
     .flatMap((entry) => entry.bindings)
     .filter(isBareBinding)
     .sort();
@@ -48,6 +50,7 @@ describe('the Inbox surface', () => {
   });
 
   test('every combination validates, and no single key means two things', () => {
+    expect(inboxThreadShortcuts.shortcuts.priority).toBe(inboxListShortcuts.shortcuts.priority);
     for (const extras of COMBOS) {
       const registry = buildInboxShortcutRegistry(extras);
       expect(validateShortcutRegistry(registry)).toEqual([]);
