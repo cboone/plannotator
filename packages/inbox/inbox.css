@@ -3642,8 +3642,14 @@ button.ib-vtime:hover { background: color-mix(in oklch, var(--primary) 22%, tran
 .ib-rw[data-menu]:has(> .ib-sel) > .ib-racts { --ib-racts-fill: var(--ib-sel-hover); }
 .pn-inbox .ib-racts, .pn-inbox .ib-racts:hover { padding: 0; gap: 2px; border-color: transparent; box-shadow: none; background: linear-gradient(var(--ib-racts-fill), var(--ib-racts-fill)) var(--card); }
 .pn-inbox .ib-racts > .ib-racti { display: inline-flex; align-items: center; justify-content: center; width: 28px; flex: none; height: 100%; max-height: 28px; border-radius: calc(var(--ib-pill-s, 7px) - 1px); color: var(--muted-foreground); }
+/* Keep the strip between the wide row's pin and delivery tick. */
+.pn-inbox .ib-rw:has(> .ib-row .ib-cpin) > .ib-racts > .ib-racti { width: 24px; }
 .pn-inbox .ib-racts > .ib-racti:hover { background: var(--ib-hover); color: var(--foreground); }
 .pn-inbox .ib-racts > .ib-racti:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.ib-thread-acts { display: flex; flex: none; align-items: center; gap: 2px; }
+.pn-inbox .ib-thread-acts .ib-thread-act { width: 28px; }
+.pn-inbox :is(.ib-racti, .ib-thread-act)[aria-pressed="true"] { color: var(--primary); background: var(--ib-hover); }
+.pn-inbox :is([data-row-star], [data-thread-star])[aria-pressed="true"] svg { color: var(--ib-star); fill: currentColor; }
 /* The Inbox's stroked icons a touch heavier here, so they weigh what Pierre's filled ones beside them do. */
 .pn-inbox .ib-racts svg.ib-racts-ic { stroke-width: 1.9; }
 .pn-inbox .ib-racts svg.ib-racts-pi { flex: none; }

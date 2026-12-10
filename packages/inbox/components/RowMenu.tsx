@@ -199,7 +199,8 @@ export const ThreadRowMenu = forwardRef<HTMLDivElement, ThreadRowMenuProps>(func
   const draggable = useRowsDraggable();
   const dragOff = props.disabled === true || props.phone === true || !draggable;
   const pressRow = useThreadRowDrag({ body, rowOf: props.rowOf, picks: props.picks, off: dragOff });
-  const actions = target ? rowMenuActions(target, props.canMarkRead, props.pinnedOf ? props.pinnedOf(target) : null, props.sectionOf?.(target.thread_id) ?? null, props.onSnooze !== undefined && ((props.snoozesOf?.(target) ?? true) || !!props.snoozeBlockedOf?.(target)), props.prioritizesOf?.(target) ?? true) : [];
+  const actionsFor = (row: InboxListRow) => rowMenuActions(row, props.canMarkRead, props.pinnedOf?.(row) ?? null, props.sectionOf?.(row.thread_id) ?? null, props.onSnooze !== undefined && ((props.snoozesOf?.(row) ?? true) || !!props.snoozeBlockedOf?.(row)), props.prioritizesOf?.(row) ?? true);
+  const actions = target ? actionsFor(target) : [];
   const snoozeBlocked = target ? (props.snoozeBlockedOf?.(target) ?? null) : null;
   // A picked row: the menu is the picks' (acting on every picked row).
   const picked = target && props.picks?.has(target.thread_id) ? props.picks : null;
@@ -209,6 +210,7 @@ export const ThreadRowMenu = forwardRef<HTMLDivElement, ThreadRowMenuProps>(func
   // Snooze swaps the menu in place for its times (approval "inbox-snooze"), and Add tag for its tags; the next menu
   // opens as the menu again.
   const [snoozeView, setSnoozeView] = useState<SnoozeView | null>(null);
+  const showSnoozeTimes = () => setSnoozeView('times');
   const shownView = target ? snoozeView : null;
   const [tagView, setTagView] = useState(false);
   const shownTags = !!target && tagView;
@@ -235,13 +237,13 @@ export const ThreadRowMenu = forwardRef<HTMLDivElement, ThreadRowMenuProps>(func
   const request = props.snoozeRequest;
   const seenRequest = useRef(request?.n ?? 0);
   /** The row's menu opened at its Snooze times, at a point (H: under the row's start; a hover's clock: under the clock). */
-  const openTimes = (id: string, at?: { x: number; y: number }, times = true) => {
+  const openTimes = (id: string, at?: { x: number; y: number }) => {
     const button = buttonFor(id);
     if (!button) return;
     const rect = button.getBoundingClientRect();
     const point = at ?? { x: rect.left + 24, y: rect.bottom };
     const opened = !button.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: point.x, clientY: point.y }));
-    if (opened && times) setSnoozeView('times');
+    if (opened) showSnoozeTimes();
   };
   useEffect(() => {
     if (!request || request.n === seenRequest.current) return;
@@ -254,15 +256,8 @@ export const ThreadRowMenu = forwardRef<HTMLDivElement, ThreadRowMenuProps>(func
   useLayoutEffect(() => {
     latestActs.current = { props, follow: menu.follow, openTimes };
   });
-  const rowActs = useMemo<RowActs>(
+  const hoverHandlers = useMemo<Pick<RowActs, 'archive' | 'snooze'>>(
     () => ({
-      offers: (row) => {
-        const p = latestActs.current.props;
-        if (p.disabled) return { archive: false, snooze: false };
-        const canSnooze = p.onSnooze !== undefined && ((p.snoozesOf?.(row) ?? true) || !!p.snoozeBlockedOf?.(row));
-        const offered = rowMenuActions(row, p.canMarkRead, null, p.sectionOf?.(row.thread_id) ?? null, canSnooze, false);
-        return { archive: offered.includes('archive'), snooze: offered.includes('snooze') };
-      },
       archive: (row) => {
         // The row leaves at once even beside an open thread (archiveLeave.ts), and no menu close puts focus back:
         // focus that fell with the button goes to the row in its slot.
@@ -270,13 +265,25 @@ export const ThreadRowMenu = forwardRef<HTMLDivElement, ThreadRowMenuProps>(func
         latestActs.current.props.onAction(row, 'archive');
       },
       snooze: (row, from) => {
-        // A row whose machine must update first: the menu itself, whose Snooze says so (as a right-click shows it).
         const rect = from.getBoundingClientRect();
-        latestActs.current.openTimes(row.thread_id, { x: rect.left, y: rect.bottom + 4 }, !latestActs.current.props.snoozeBlockedOf?.(row));
+        latestActs.current.openTimes(row.thread_id, { x: rect.left, y: rect.bottom + 4 });
       },
     }),
     [],
   );
+  // Only mounted hover strips read this context. Use the same render's menu offers, including the current pin state.
+  const rowActs: RowActs = {
+    ...hoverHandlers,
+    forRow: (id) => {
+      const row = props.disabled ? null : props.rowOf(id);
+      return row ? { row, actions: actionsFor(row) } : null;
+    },
+    onAction: props.onAction,
+    follow: menu.follow,
+    snoozeBlockedOf: props.snoozeBlockedOf,
+    onSnoozeBlocked: props.onSnoozeBlocked,
+    snoozesOf: props.snoozesOf,
+  };
   // Hide pull request names how many (and "merge request" on GitLab).
   const labelOf = (action: RowMenuAction) => (action === 'hide-pulls' && target ? hideKeysWords(target.hide_pulls ?? []) : LABELS[action].label);
   const item = (action: RowMenuAction) =>
@@ -287,7 +294,7 @@ export const ThreadRowMenu = forwardRef<HTMLDivElement, ThreadRowMenuProps>(func
         <span className="ib-zsub ib-zneeds">Update {snoozeBlocked.name}</span>
       </Menu.Item>
     ) : action === 'snooze' ? (
-      <Menu.Item key={action} className="ib-pmi" label={LABELS.snooze.label} closeOnClick={false} data-row-action="snooze" onClick={() => setSnoozeView('times')}>
+      <Menu.Item key={action} className="ib-pmi" label={LABELS.snooze.label} closeOnClick={false} data-row-action="snooze" onClick={showSnoozeTimes}>
         <Icon name="clock" size={15} />
         {LABELS.snooze.label}
         <span className="ib-zsub">

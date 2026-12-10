@@ -72,12 +72,12 @@ async function shot(page: Page, name: string, schemes: readonly ('light' | 'dark
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'no-preference' });
 }
 
-/** The header's visible controls, left to right, by a short name. The title is left out: cut, it is a button too (a tap opens it whole). */
+/** The visible navigation and menu controls, left to right. The title and quick actions have their own checks. */
 async function headerOrder(pane: Locator): Promise<string[]> {
   return pane.locator('.ib-phead').evaluate((head) =>
     [...head.querySelectorAll('button')]
       .filter((b) => {
-        if (b.hasAttribute('data-header-title')) return false;
+        if (b.hasAttribute('data-header-title') || b.closest('[data-thread-actions]')) return false;
         const r = b.getBoundingClientRect();
         return r.width > 0 && getComputedStyle(b).visibility !== 'hidden';
       })
@@ -209,9 +209,7 @@ test('desktop beside the list: the subject leads, ⋯ More (Mark read and Snooze
   expect(subjectBox!.x + subjectBox!.width).toBeLessThanOrEqual(artifactsBox!.x + 0.5);
   // No full-screen button: the list column's edge hides the list (click it, drag to resize).
   await expect(pane.locator('[data-full-in]')).toHaveCount(0);
-  // ⋯ More (design record "inbox-copy-message", option B) holds Archive (the owner, 2026-11-01), then only the hairline
-  // before the close (approval "inbox-thread-artifacts"). The header has no Archive button of its own.
-  await expect(pane.locator('.ib-phead [data-archive]')).toHaveCount(0);
+  await expect(pane.locator('.ib-phead [data-thread-archive]')).toHaveAccessibleName('Archive thread');
   expect(await pane.locator('[data-thread-more]').evaluate((b) => b.nextElementSibling?.className)).toBe('ib-vsep');
   expect(await pane.locator('[data-thread-more]').evaluate((b) => b.nextElementSibling?.nextElementSibling?.getAttribute('aria-label'))).toBe('Close the thread');
   // The read action and Snooze lead the ⋯ menu, with their icons.
@@ -231,20 +229,34 @@ test('desktop beside the list: the subject leads, ⋯ More (Mark read and Snooze
   await expect(pane.locator('[data-artifacts-button]')).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(pane.locator('[data-expand-all]')).toBeFocused();
+  for (const action of ['star', 'priority', 'snooze', 'copy-id', 'archive']) {
+    await page.keyboard.press('Tab');
+    await expect(pane.locator(`[data-thread-actions] [data-thread-${action}]`)).toBeFocused();
+  }
   await page.keyboard.press('Tab');
   await expect(pane.locator('[data-thread-more]')).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(pane.getByRole('button', { name: 'Close the thread' })).toBeFocused();
+
+  const snooze = pane.locator('[data-thread-snooze]');
+  await snooze.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-thread-snooze-menu] [data-snooze-choice]').first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(snooze).toBeFocused();
+  await pane.locator('[data-thread-more]').focus();
+  await page.keyboard.press('h');
+  await expect(page.locator('[data-thread-snooze-menu] [data-snooze-choice]').first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(pane.locator('[data-thread-more]')).toBeFocused();
 });
 
-test('Archive is in the ⋯ menu, not the header: it archives (the thread closes, its row leaves) with Undo, and a phone sheet has it too', async ({ browser }) => {
+test('Archive from the ⋯ menu or phone sheet closes the thread, removes its row, and offers Undo', async ({ browser }) => {
   const { page, threads } = world;
   await page.goto(`${world.url}#thread=${threads.invoices}`);
   const pane = page.locator(`section.ib-pane[data-thread-id="${threads.invoices}"]`);
   const listRow = page.locator(`.ib-lbody [data-thread-id="${threads.invoices}"]`);
   await expect(pane.locator('[data-thread-more]')).toBeVisible();
-  await expect(pane.locator('.ib-phead [data-archive]')).toHaveCount(0);
-  await expect(pane.locator('.ib-phead').getByRole('button', { name: 'Archive the thread' })).toHaveCount(0);
   await pane.locator('[data-thread-more]').click();
   const item = page.getByRole('menuitem', { name: 'Archive thread' });
   await expect(item).toBeVisible();
@@ -270,6 +282,7 @@ test('Archive is in the ⋯ menu, not the header: it archives (the thread closes
     await phone.goto(`${world.url}#thread=${threads.invoices}`);
     const phonePane = phone.locator(`section.ib-pane[data-thread-id="${threads.invoices}"]`);
     await expect(phonePane.locator('[data-phone-back]')).toBeVisible();
+    await expect(phonePane.locator('[data-thread-actions]')).toHaveCount(0);
     await shot(phone, '9-phone-header');
     await phonePane.locator('[data-thread-more]').click();
     await expect(phone.getByRole('menuitem', { name: 'Archive thread' })).toBeVisible();

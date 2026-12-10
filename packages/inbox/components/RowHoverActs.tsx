@@ -1,33 +1,21 @@
-/**
- * A list row's hover actions (RowWithAction, rowParts.tsx): Archive, Snooze and the row's own action (Mark read, Mark
- * unread, Send now, or Unarchive on an archived row), as plain icon buttons on the row's own fill at its right end,
- * over its time and `?N` (the owner's pick, look A "Plain icons", PR "Inbox rows: icon actions on hover"). Drawn only
- * while the row is pointed at or has focus, so a long list holds none. Each button's name is its words and the row's
- * name; its tooltip is the project's `Tip` (through `RowTip`), with no key in it: E, Shift+E and H act on the row the
- * keyboard is on, else the open thread, never on the row the pointer is on. Only the row's own action is a Tab stop, as
- * its one pill was, so Tab costs a row what it did; Archive and Snooze are the pointer's (keys: E, H and the row menu).
- *
- * Mark read and Mark unread use Pierre icons (`@pierre/icons` 0.9.0, Apache-2.0, already the Inbox's: IconCheckCircle,
- * IconEnvelope). Pierre has no archive box, clock or paper plane, and its inbox tray (IconInbox) is filled, heavier
- * than the rest, so Archive, Snooze, Send now and Unarchive keep the Inbox's own outlines (icons.tsx `archive`,
- * `clock`, `send`, `inbox`: back to the Inbox), the ones its menus use.
- */
 import { useContext, type ReactNode } from 'react';
 import { IconCheckCircle, IconEnvelope } from '@pierre/icons';
 import type { InboxListRow } from '@plannotator/core/inbox-types';
 import { Icon } from '../icons';
 import { tintProps } from '../parts/RowTint';
-import { RowTip } from './RowTip';
 import { RowActsContext } from './rowActs';
+import { ThreadActionButton } from './ThreadActionButton';
+import { useShortcutAria } from '../shortcuts/hint';
+import { inboxThreadShortcuts } from '../shortcuts/thread.shortcuts';
 
 /** The row's own action. */
 export type RowPrimary = 'read' | 'unread' | 'send' | 'unarchive';
 
 const PRIMARY: Record<RowPrimary, { words: string; data: string; glyph: () => ReactNode }> = {
-  read: { words: 'Mark read', data: 'data-row-mark-read', glyph: () => <IconCheckCircle size={15} className="ib-racts-pi" aria-hidden /> },
-  unread: { words: 'Mark unread', data: 'data-row-mark-unread', glyph: () => <IconEnvelope size={15} className="ib-racts-pi" aria-hidden /> },
-  send: { words: 'Send now', data: 'data-row-send-now', glyph: () => <Icon name="send" size={16} className="ib-racts-ic" /> },
-  unarchive: { words: 'Unarchive', data: 'data-row-unarchive', glyph: () => <Icon name="inbox" size={16} className="ib-racts-ic" /> },
+  read: { words: 'Mark read', data: 'mark-read', glyph: () => <IconCheckCircle size={15} className="ib-racts-pi" aria-hidden /> },
+  unread: { words: 'Mark unread', data: 'mark-unread', glyph: () => <IconEnvelope size={15} className="ib-racts-pi" aria-hidden /> },
+  send: { words: 'Send now', data: 'send-now', glyph: () => <Icon name="send" size={16} className="ib-racts-ic" /> },
+  unarchive: { words: 'Unarchive', data: 'unarchive', glyph: () => <Icon name="inbox" size={16} className="ib-racts-ic" /> },
 };
 
 function primaryTip(primary: RowPrimary, recipient: string): ReactNode {
@@ -37,49 +25,42 @@ function primaryTip(primary: RowPrimary, recipient: string): ReactNode {
   return 'Unarchive: back to the Inbox';
 }
 
-function ActButton({ tip, label, data, tab = true, onClick, children }: { tip: ReactNode; label: string; data: string; tab?: boolean; onClick: (button: HTMLElement) => void; children: ReactNode }) {
-  // Armed from the start: the buttons mount with the row's hover or focus, so focus never lands on a trigger drawn again.
-  return (
-    <RowTip armed content={tip}>
-      <button
-        type="button"
-        className="ib-racti"
-        aria-label={label}
-        tabIndex={tab ? undefined : -1}
-        {...{ [data]: '' }}
-        onClick={(event) => {
-          event.stopPropagation();
-          onClick(event.currentTarget);
-        }}
-      >
-        {children}
-      </button>
-    </RowTip>
-  );
-}
-
-export function RowHoverActs({ row, label, recipient, primary, tint, onPrimary }: { row: InboxListRow; label: string; recipient: string; primary: RowPrimary | null; tint?: string; onPrimary: () => void }) {
+export function RowHoverActs({ row: drawn, label, recipient, primary, tint, onPrimary }: { row: InboxListRow; label: string; recipient: string; primary: RowPrimary | null; tint?: string; onPrimary: () => void }) {
   const acts = useContext(RowActsContext);
-  const offers = acts && primary !== 'unarchive' ? acts.offers(row) : { archive: false, snooze: false };
-  if (!primary && !offers.archive && !offers.snooze) return null;
+  const archiveKeys = useShortcutAria({ scope: inboxThreadShortcuts, action: 'archive' });
+  const snoozeKeys = useShortcutAria({ scope: inboxThreadShortcuts, action: 'snooze' });
+  const priorityKeys = useShortcutAria({ scope: inboxThreadShortcuts, action: 'priority' });
+  const menuRow = primary !== 'unarchive' ? acts?.forRow(drawn.thread_id) : null;
+  const row = menuRow?.row ?? drawn;
+  const offered = menuRow?.actions ?? [];
+  const pin = offered.includes('pin') ? 'pin' : offered.includes('unpin') ? 'unpin' : null;
+  const priority = offered.includes('priority-add') ? 'priority-add' : offered.includes('priority-remove') ? 'priority-remove' : null;
+  const archive = offered.includes('archive');
+  const snooze = offered.includes('snooze');
+  const snoozeBlocked = snooze ? acts?.snoozeBlockedOf?.(row) : null;
+  const copyId = offered.includes('copy-id');
+  if (!primary && !copyId) return null;
   const p = primary ? PRIMARY[primary] : null;
   return (
     // A tag-coloured row's tint (its fills are the `data-tint` element's own): the ground matches the row's fill.
     <div className="ib-ract ib-racts" data-row-actions="" {...tintProps(tint)}>
-      {offers.archive && (
-        <ActButton tip="Archive" label={`Archive: ${label}`} data="data-row-archive" tab={false} onClick={() => acts!.archive(row)}>
-          <Icon name="archive" size={16} className="ib-racts-ic" />
-        </ActButton>
+      {acts && pin && <ThreadActionButton surface="row" action="star" label={`Star thread: ${label}`} tip={pin === 'unpin' ? 'Unstar thread' : 'Star thread'} pressed={pin === 'unpin'} icon="star" onClick={() => acts.onAction(row, pin)} />}
+      {acts && priority && (
+        <ThreadActionButton surface="row" action="priority" label={`Priority: ${label}`} tip={priority === 'priority-add' ? 'Add to Priority' : 'Remove from Priority'} pressed={priority === 'priority-remove'} keys={archive ? priorityKeys : undefined} icon={priority === 'priority-remove' ? 'toBottom' : 'toTop'} onClick={() => {
+          acts.follow(row.thread_id, true);
+          acts.onAction(row, priority);
+        }} />
       )}
-      {offers.snooze && (
-        <ActButton tip="Snooze…" label={`Snooze: ${label}`} data="data-row-snooze" tab={false} onClick={(button) => acts!.snooze(row, button)}>
-          <Icon name="clock" size={16} className="ib-racts-ic" />
-        </ActButton>
-      )}
+      {acts && copyId && <ThreadActionButton surface="row" action="copy-id" label={`Copy thread ID: ${label}`} tip="Copy thread ID" icon="hash" onClick={() => acts.onAction(row, 'copy-id')} />}
+      {acts && archive && <ThreadActionButton surface="row" action="archive" tip="Archive" label={`Archive: ${label}`} keys={archiveKeys} icon="archive" onClick={() => acts.archive(row)} />}
+      {acts && snooze && <ThreadActionButton surface="row" action="snooze" tip={snoozeBlocked ? `Snooze: update ${snoozeBlocked.name} first` : 'Snooze…'} label={`Snooze: ${label}`} keys={!snoozeBlocked && acts.snoozesOf?.(row) !== false ? snoozeKeys : undefined} icon="clock" onClick={(event) => {
+        if (snoozeBlocked) acts.onSnoozeBlocked?.(row);
+        else acts.snooze(row, event.currentTarget);
+      }} />}
       {p && primary && (
-        <ActButton tip={primaryTip(primary, recipient)} label={`${p.words}: ${label}`} data={p.data} onClick={onPrimary}>
+        <ThreadActionButton surface="row" tip={primaryTip(primary, recipient)} label={`${p.words}: ${label}`} action={p.data} onClick={onPrimary}>
           {p.glyph()}
-        </ActButton>
+        </ThreadActionButton>
       )}
     </div>
   );

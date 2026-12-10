@@ -3171,18 +3171,11 @@ function Inbox() {
     return deleteAgentNow(agentDelete, archive);
   };
 
-  // E marks the open thread (or the focused row) read, and again moves it
-  // back; Z undoes while the toast is up. Never while typing, never with a
-  // modifier (so the reply box keeps its own ⌘Z).
-  // An open file (its viewer, the stepping bar, the guard row) and a guided
-  // review own the keyboard: E and Z stand down there, and while the sound
-  // dialog is up.
+  // E toggles read and Z undoes the current toast. The reply box keeps ⌘Z, and the file viewer,
+  // guided review and sound dialog own their keys.
   const keysRef = useRef({ markRead, toast, thread, soundDialog, agentNoteOpen: false, feedbackOpen: false });
   keysRef.current = { markRead, toast, thread, soundDialog, agentNoteOpen: typeof agentNote === 'object', feedbackOpen: feedbackOpen !== false };
-  /**
-   * What a thread action does now, or null when it stands down (the rules: guards.ts
-   * for typing, composition and repeat; the rest is the thread's own).
-   */
+  // Typing, composition and repeat use the shared rules in shortcuts/guards.ts.
   const threadKeyAction = (event: KeyboardEvent, key: 'e' | 'z' | 'archive' | 'priority'): (() => void) | null => {
     if (event.defaultPrevented || isRepeatKey(event) || isComposingKey(event) || !singleKeysLive()) return null;
     if (keysRef.current.soundDialog === 'open' || keysRef.current.agentNoteOpen || keysRef.current.feedbackOpen || routeRef.current.guide) return null;
@@ -3201,12 +3194,10 @@ function Inbox() {
     // Never over the tour: its screens are a replay, and an undo would write to the Inbox underneath.
     if (key === 'z') return routeRef.current.page === 'tour' ? null : (current?.onUndo ?? null);
     if (routeRef.current.page !== 'inbox') return null;
-    // A row the keyboard is on wins over the thread open beside the list; a
-    // row that merely holds focus (clicked, or put there after a mouse close) does not.
+    // A keyboard-focused row wins over the open thread. Pointer focus leaves the open thread as the target.
     const rowEl = target?.closest('.ib-listcol [data-row]') ?? null;
     const rowId = rowEl && target && keyboardFocused(target) ? rowEl.getAttribute('data-row') : null;
     if (key === 'archive' || key === 'priority') {
-      // Shift+E (approval "inbox-keyboard-keys-2026-11-07", item 2): Archive, as the menus' item, Z undoing it.
       const to = archiveTarget({ keyRow: rowId, open, routeThread: routeRef.current.thread, resolvedOf: (id) => rowOf(id)?.resolved_at });
       if (!to) return null;
       if (key === 'archive') return () => void archive(to.threadId, to.messageId, true);

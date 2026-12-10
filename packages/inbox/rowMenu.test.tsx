@@ -73,7 +73,7 @@ async function serverSections(): Promise<Map<string, string>> {
   return new Map(model.sections.flatMap((s) => s.threads.map((r) => [r.thread_id, s.id] as const)));
 }
 
-const TESTS = 24;
+const TESTS = 26;
 
 beforeAll(async () => {
   if (!hasDom) return;
@@ -761,6 +761,92 @@ async function snoozeTomorrow(popup: string) {
   await until(() => !!document.querySelector(`${popup} [data-snooze-choice="tomorrow"]`), 'the times');
   await act(async () => {
     document.querySelector<HTMLElement>(`${popup} [data-snooze-choice="tomorrow"]`)!.click();
+  });
+}
+
+for (const surface of ['row', 'thread'] as const) {
+  test.skipIf(!hasDom)(`the ${surface} buttons use the same requests and clipboard value as their menu`, async () => {
+    await renderApp(surface === 'thread' ? `#thread=${ids.waiting}` : '');
+    const button = (action: string) => surface === 'row'
+      ? rowWrap(ids.waiting)?.querySelector<HTMLButtonElement>(`[data-row-${action}]`)
+      : document.querySelector<HTMLButtonElement>(`[data-thread-${action}]`);
+    const click = async (element: HTMLElement) => {
+      await act(async () => element.click());
+    };
+    const pressButton = async (action: string) => {
+      if (surface === 'row') act(() => rowButton(ids.waiting)!.focus());
+      await until(() => !!button(action), `the ${action} button`);
+      await click(button(action)!);
+    };
+    const openAction = async (action: string, threadSelector: string) => {
+      if (surface === 'row') {
+        await openMenu(ids.waiting);
+        await choose(action);
+      } else {
+        await click(document.querySelector<HTMLElement>('[data-thread-more]')!);
+        await until(() => !!document.querySelector(threadSelector), `the ${action} menu item`);
+        await click(document.querySelector<HTMLElement>(threadSelector)!);
+      }
+    };
+    const requestFrom = async (endpoint: string, clickAction: () => Promise<void>) => {
+      const requests = () => posted.filter(({ path }) => path.endsWith(`/${endpoint}`));
+      const before = requests().length;
+      await clickAction();
+      await until(() => requests().length === before + 1, `a ${endpoint} request`);
+      return requests().at(-1);
+    };
+    const pressed = async (action: string, on: boolean) => {
+      await until(() => {
+        if (surface === 'row' && rowButton(ids.waiting) !== document.activeElement) act(() => rowButton(ids.waiting)?.focus());
+        return button(action)?.getAttribute('aria-pressed') === String(on);
+      }, `${action} ${on ? 'on' : 'off'}`);
+    };
+    const undo = async () => {
+      await until(() => !!toast()?.querySelector('[data-toast-undo]'), 'Undo');
+      await click(toast()!.querySelector<HTMLElement>('[data-toast-undo]')!);
+      await until(() => !!rowButton(ids.waiting), 'the restored row');
+    };
+    const snoozePopup = surface === 'row' ? `[data-row-menu="${ids.waiting}"]` : '[data-thread-snooze-menu]';
+    const snoozeFrom = async (open: () => Promise<void>) => {
+      await open();
+      await snoozeTomorrow(snoozePopup);
+      await until(() => toast()?.textContent?.includes('Snoozed') === true, 'the Snoozed toast');
+    };
+
+    await pressButton('copy-id');
+    await openAction('copy-id', '[data-thread-menu] [data-copy-item="thread-id"]');
+    expect(clipboard).toEqual([ids.waiting, ids.waiting]);
+
+    const pin = await requestFrom('pin', () => openAction('pin', '[data-thread-pin-item]'));
+    await pressed('star', true);
+    await openAction('unpin', '[data-thread-pin-item]');
+    await pressed('star', false);
+    expect(await requestFrom('pin', () => pressButton('star'))).toEqual(pin);
+    await pressed('star', true);
+
+    const priority = await requestFrom('priority', () => openAction('priority-add', '[data-thread-priority-item]'));
+    await pressed('priority', true);
+    const target = surface === 'row' ? rowButton(ids.waiting)! : document.querySelector<HTMLElement>('.ib-pane h2')!;
+    act(() => {
+      target.focus();
+      target.dispatchEvent(new KeyboardEvent('keydown', { key: 'P', code: 'KeyP', shiftKey: true, bubbles: true, cancelable: true }));
+    });
+    await pressed('priority', false);
+    expect(await requestFrom('priority', () => pressButton('priority'))).toEqual(priority);
+    await pressed('priority', true);
+
+    const snooze = await requestFrom('snooze', () => snoozeFrom(() => openAction('snooze', '[data-thread-snooze-item]')));
+    await until(() => !rowButton(ids.waiting), 'the snoozed row to leave');
+    await undo();
+    expect(await requestFrom('snooze', () => snoozeFrom(() => pressButton('snooze')))).toEqual(snooze);
+    await until(() => !rowButton(ids.waiting), 'the snoozed row to leave again');
+    await undo();
+
+    const archive = await requestFrom('resolve', () => openAction('archive', '[data-thread-archive-item]'));
+    await until(() => !rowButton(ids.waiting) && toast()?.textContent?.includes('Archived') === true, 'the archive');
+    await undo();
+    if (surface === 'thread' && !button('archive')) await click(rowButton(ids.waiting)!);
+    expect(await requestFrom('resolve', () => pressButton('archive'))).toEqual(archive);
   });
 }
 const groupOfRow = (id: string) => rowWrap(id)?.closest('[data-section-id]')?.getAttribute('data-section-id') ?? null;

@@ -14,6 +14,7 @@ import { decisionExportUrl, threadHasQuestionCards } from '../decisionExport';
 import { canPostDecisionsOn, useThreadPulls } from '../threadPulls/ThreadPulls';
 import { PostOnPullGroup, useDecisionsPostTo } from '../threadPulls/PostOnPull';
 import { Tip } from './Tip';
+import { ThreadActionButton } from './ThreadActionButton';
 import { useThreadTags } from '../threadTags';
 import { AddTagItem, AddTagList } from './AddTagMenu';
 import { useMessageArm } from '../messageArming';
@@ -319,6 +320,7 @@ export interface ThreadMoreLaunch {
  */
 export function ThreadMore(
   props: CopyMenuHost & {
+    showActions?: boolean;
     pin?: { pinned: boolean; onToggle: () => void };
     /** Add to Priority (`on` false) or Remove from Priority; absent where the thread's row offers neither. */
     priority?: { on: boolean; onToggle: () => void };
@@ -345,10 +347,14 @@ export function ThreadMore(
   const { thread, phone, pin, priority, markRead, markUnread, archive, snooze, snoozeRequest = 0, requestGuide, addPull, postDecisions, launch } = props;
   const markReadKeys = useShortcutAria({ scope: inboxThreadShortcuts, action: 'markRead' });
   const snoozeKeys = useShortcutAria({ scope: inboxThreadShortcuts, action: 'snooze' });
+  const priorityKeys = useShortcutAria({ scope: inboxThreadShortcuts, action: 'priority' });
+  const archiveKeys = useShortcutAria({ scope: inboxThreadShortcuts, action: 'archive' });
   const copies = useCopies(() => props);
   const { ref, portal } = usePortal<HTMLButtonElement>();
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<SnoozeView | null>(null);
+  const showSnoozeTimes = () => setView('times');
+  const snoozeButton = useRef<HTMLButtonElement | null>(null);
   // Ship (approval "inbox-ship-mode", item 7): while the thread's pull request ships, Ship log and Stop shipping lead.
   const ship = useThreadShipMenu(thread, phone, ref.current, props.onToast);
   // Add tag's list, swapped in as Snooze's times are (approval "inbox-thread-tags").
@@ -361,6 +367,7 @@ export function ThreadMore(
     if (snoozeRequest === seenRequest.current) return;
     seenRequest.current = snoozeRequest;
     if (!snooze || snooze.blocked) return;
+    snoozeButton.current = null;
     setView('times');
     setOpen(true);
   }, [snoozeRequest, snooze]);
@@ -485,7 +492,7 @@ export function ThreadMore(
         </Menu.Item>
       )}
       {snooze && !snooze.blocked && (
-        <Menu.Item className="ib-pmi" label="Snooze" closeOnClick={false} onClick={() => setView('times')} aria-keyshortcuts={phone ? undefined : snoozeKeys} data-thread-snooze-item="">
+        <Menu.Item className="ib-pmi" label="Snooze" closeOnClick={false} onClick={showSnoozeTimes} aria-keyshortcuts={phone ? undefined : snoozeKeys} data-thread-snooze-item="">
           <Icon name="clock" size={15} />
           Snooze
           <span className="ib-zsub">
@@ -515,7 +522,10 @@ export function ThreadMore(
       modal={false}
       open={open}
       onOpenChange={(next) => {
-        if (next) toField.current = false;
+        if (next) {
+          toField.current = false;
+          snoozeButton.current = null;
+        }
         setOpen(next);
         if (!next) {
           setView(null);
@@ -524,6 +534,20 @@ export function ThreadMore(
         }
       }}
     >
+      {props.showActions && !phone && (
+        <div className="ib-thread-acts" data-thread-actions="">
+          {pin && <ThreadActionButton surface="thread" action="star" label="Star thread" tip={pin.pinned ? 'Unstar thread' : 'Star thread'} pressed={pin.pinned} icon="star" onClick={pin.onToggle} />}
+          {priority && <ThreadActionButton surface="thread" action="priority" label="Priority" tip={priority.on ? 'Remove from Priority' : 'Add to Priority'} pressed={priority.on} keys={archive?.archived ? undefined : priorityKeys} icon={priority.on ? 'toBottom' : 'toTop'} onClick={priority.onToggle} />}
+          {snooze && <ThreadActionButton surface="thread" action="snooze" label="Snooze" tip={snooze.blocked ? `Snooze: update ${snooze.blocked.name} first` : 'Snooze…'} keys={snooze.blocked ? undefined : snoozeKeys} icon="clock" onClick={snooze.blocked?.onPress ?? ((event) => {
+            toField.current = false;
+            snoozeButton.current = event.currentTarget;
+            showSnoozeTimes();
+            setOpen(true);
+          })} />}
+          <ThreadActionButton surface="thread" action="copy-id" label="Copy thread ID" icon="hash" onClick={copies.threadId} />
+          {archive && !archive.archived && <ThreadActionButton surface="thread" action="archive" label="Archive thread" keys={archiveKeys} icon="archive" onClick={archive.onToggle} />}
+        </div>
+      )}
       <Tip content="More">
         <Menu.Trigger ref={ref} className="ib-iconbtn ib-tmore" aria-label="More" data-thread-more="" data-snooze-key={!phone && snooze && !snooze.blocked ? '' : undefined}>
           <Icon name="dots" size={18} />
@@ -532,7 +556,7 @@ export function ThreadMore(
       <Menu.Portal container={portal ?? undefined}>
         {phone && <Menu.Backdrop className="ib-pm-scrim" />}
         <Menu.Positioner className="ib-pm-pos" side="bottom" align="end" sideOffset={4} data-phone={phone ? '' : undefined}>
-          <Menu.Popup ref={popup} className="ib-pm" aria-label={thread.subject ?? 'Thread'} data-thread-menu="" data-thread-snooze-menu={view ? '' : undefined} finalFocus={() => !toField.current}>
+          <Menu.Popup ref={popup} className="ib-pm" aria-label={thread.subject ?? 'Thread'} data-thread-menu="" data-thread-snooze-menu={view ? '' : undefined} finalFocus={() => toField.current ? false : (snoozeButton.current?.isConnected ? snoozeButton.current : true)}>
             {view && snooze ? (
               <>
                 {/* A phone's sheet keeps its title over the times (the approved phone sheet). */}
@@ -638,7 +662,7 @@ export function ThreadMore(
                   <Icon name="link" size={15} />
                   Copy link
                 </Menu.Item>
-                <Menu.Item className="ib-pmi" label="Copy thread ID" onClick={() => copies.threadId()} data-copy-item="thread-id">
+                <Menu.Item className="ib-pmi" label="Copy thread ID" onClick={copies.threadId} data-copy-item="thread-id">
                   <Icon name="hash" size={15} />
                   Copy thread ID
                 </Menu.Item>
