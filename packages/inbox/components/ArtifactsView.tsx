@@ -191,7 +191,7 @@ export function typedIcon(kind: InboxAttachmentKind): IconName {
 
 /** The first lines of a text file, as a document's face reads them: headings bold, nothing rendered. */
 export function TextLines({ text, code }: { text: string; code: boolean }) {
-  const lines = text.replace(/^﻿/, '').split(/\r?\n/).slice(0, 14).map((line) => (line.length > 160 ? `${line.slice(0, 160)}…` : line));
+  const lines = text.replace(/^﻿/, '').split(/\r?\n/, 14).map((line) => (line.length > 160 ? `${line.slice(0, 160)}…` : line));
   if (code) return <code className="ib-art-code">{lines.join('\n')}</code>;
   return (
     <span className="ib-art-page">
