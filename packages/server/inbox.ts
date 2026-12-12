@@ -39,7 +39,7 @@
  * No CORS headers anywhere, so another site cannot read an answer.
  */
 
-import { INBOX_ASSISTANT_WAITING_HOST, INBOX_LINKED_MARKS, INBOX_PROMPT_HOSTS, inboxMachineTags, inboxRowsBy, inboxSectionWaitsOnPerson, inboxTagColoursOf, isInboxCombineRun, type InboxRowsBy } from "@plannotator/core/inbox-types";
+import { INBOX_ASSISTANT_WAITING_HOST, INBOX_FORK_LINKED_MARKS, INBOX_PROMPT_HOSTS, inboxMachineTags, inboxRowsBy, inboxSectionWaitsOnPerson, inboxTagColoursOf, isInboxCombineRun, type InboxRowsBy } from "@plannotator/core/inbox-types";
 import { inboxDiffOptionsOf, inboxDiffOptionsSaved, parseInboxDiffOptionsChange } from "./inbox-diff-options";
 import { inboxReviewAnalysisOf, parseInboxReviewAnalysisChange } from "./inbox-review-analysis";
 import { listIntroAtStart, listIntroDue, listIntroLookPicked } from "./inbox-list-intro";
@@ -2614,9 +2614,7 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
         ...(merged ? machines.pinnedIds().flatMap((id) => byId.get(id) ?? []) : []),
       ],
       /** The marks a linked machine may send to this Inbox for its own threads and agents (inbox-linked-marks). Additive. */
-      marks: INBOX_LINKED_MARKS.filter((mark) =>
-        (INBOX_FORK_BOARD || (mark !== "cards" && mark !== "cards-move")) &&
-        (INBOX_FORK_ROUTINES || mark !== "routines")),
+      marks: INBOX_FORK_LINKED_MARKS.filter((mark) => (INBOX_FORK_BOARD || mark !== "cards") && (INBOX_FORK_ROUTINES || mark !== "routines")),
       /**
        * The live tags, oldest first (approval "inbox-thread-tags"): the sidebar's Tags and the Add tag list. Additive.
        * Merged: one per name across the machines, each with `machines`, its id on every machine that holds it.

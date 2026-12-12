@@ -5357,3 +5357,4 @@ export const INBOX_FORK_BOARD = false;
 export const INBOX_FORK_CODE_REVIEW = false;
 export const INBOX_FORK_ROUTINES = false;
 export const INBOX_FORK_LAUNCH = false;
+export const INBOX_FORK_LINKED_MARKS = INBOX_LINKED_MARKS.filter((mark) => INBOX_FORK_BOARD || mark !== "cards-move");

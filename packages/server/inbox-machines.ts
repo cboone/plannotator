@@ -25,7 +25,7 @@
  *    (`link-back`, `unlink`).
  */
 
-import { INBOX_FORK_BOARD, INBOX_FORK_CODE_REVIEW, INBOX_FORK_LAUNCH, INBOX_FORK_ROUTINES, INBOX_LINKED_MARKS, inboxPullUrlOfKey, inboxRowArchived, isInboxId, type InboxAgentsGroup, type InboxCardWire, type InboxInitiative, type InboxListRow, type InboxMachineAccountsRead, type InboxSentFrom, type InboxTagColours } from "@plannotator/core/inbox-types";
+import { INBOX_FORK_BOARD, INBOX_FORK_CODE_REVIEW, INBOX_FORK_LAUNCH, INBOX_FORK_LINKED_MARKS, INBOX_FORK_ROUTINES, inboxPullUrlOfKey, inboxRowArchived, isInboxId, type InboxAgentsGroup, type InboxCardWire, type InboxInitiative, type InboxListRow, type InboxMachineAccountsRead, type InboxSentFrom, type InboxTagColours } from "@plannotator/core/inbox-types";
 import { isShipInstruction } from "@plannotator/core/inbox-pull-handoff";
 import { checkServerSession, INBOX_SERVER_SESSION_MISMATCH_ERROR, serverSessionMismatchBody } from "@plannotator/core/server-session";
 import { InboxError, inboxDir } from "@plannotator/shared/inbox/schema";
@@ -702,7 +702,7 @@ export function createInboxMachines(context: InboxMachinesContext) {
       drafts_held: 0,
       list_cursor: null,
       snoozes: true,
-      marks: INBOX_LINKED_MARKS.filter((mark) => INBOX_FORK_BOARD || mark !== "cards-move"),
+      marks: [...INBOX_FORK_LINKED_MARKS],
       launch: null,
       message_deletions: true,
       link_through: linkThrough.view(),
