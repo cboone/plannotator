@@ -83,5 +83,6 @@ The card is the Viewer's `renderDirectiveBlock` for `:::plan`.
 The card marks its band, tiles, buttons and captions `annotation-exclude`.
 The tiles show the message's attachments with the full plan first. Its comment
 count follows "Full plan" after " · ". Other tiles show the count after their
-size, or the count alone on a narrow card. An HTML tile previews the source, as
-on the Artifacts page. Open the tile to view the attachment.
+size, or the count alone on a narrow card. The full-plan tile uses a book icon.
+A supporting HTML tile previews source when available within 256 KiB and shows
+the file icon otherwise. Open the tile to view the attachment.

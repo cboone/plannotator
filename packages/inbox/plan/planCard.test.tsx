@@ -41,9 +41,10 @@ const BODY = [
 const NAMES = ['import-times.png', 'rollback-runbook.html', 'backup-move-plan.md', 'restore-drill.log', 'cron-diff.patch', 'status-page-note.md'];
 const HTML = '<img src="https://example.invalid/rollback.png">';
 const VIEWER_HTML = '<img src="/api/html-assets/rollback.png">';
+const HTML_SOURCE = [HTML + ' '.repeat(160) + 'column-overflow', ...Array(13).fill('<p>Preview line</p>'), 'line-overflow'].join('\n');
 const kindOf = (name: string) => (name.endsWith('.png') ? 'image' : name.endsWith('.html') ? 'html' : name.endsWith('.md') ? 'markdown' : 'text');
-const file = (name: string, message = PLAN_ID) =>
-  ({ id: `att_${name.replace(/\W/g, '')}`, message_id: message, path: `/work/harbor/${name}`, named_path: null, name, kind: kindOf(name), size: 1200, sent_at: AT, sent_mtime: AT, current: null, changed_since_sent: false, unavailable: null }) as never;
+const file = (name: string, message = PLAN_ID, size = 1200) =>
+  ({ id: `att_${name.replace(/\W/g, '')}`, message_id: message, path: `/work/harbor/${name}`, named_path: null, name, kind: kindOf(name), size, sent_at: AT, sent_mtime: AT, current: null, changed_since_sent: false, unavailable: null }) as never;
 
 const ROOT = { id: ROOT_ID, project_id: PROJECT.id, thread_id: ROOT_ID, reply_to: null, author: { kind: 'person' }, subject: "Can you move harbor's nightly backup to 04:00?", subject_question: null, body: 'It keeps colliding with the ledger import.', created_at: '2026-12-10T20:40:00.000Z', resolved_at: null, idempotency_key: 'c1', to: { host: 'claude-code', session: 'ses_cc' }, started_by_person: true } as InboxMessageWire;
 const agent = (id: string, files: number, extra: Partial<InboxMessageWire> = {}) =>
@@ -67,12 +68,14 @@ let files: unknown[] = [];
 let annotations: unknown[] = [];
 let posted: { path: string; body: Record<string, unknown> }[] = [];
 let opened: unknown[] = [];
+let previewReads: string[] = [];
 
 beforeEach(() => {
   if (!hasDom) return;
   savedFetch = globalThis.fetch;
   posted = [];
   opened = [];
+  previewReads = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
     if (init?.method === 'POST' && path.endsWith('/reply')) {
@@ -80,7 +83,11 @@ beforeEach(() => {
       return Response.json({ message_id: PLAN_ID, questions: [], reply: null, replayed: false });
     }
     if (init?.method === 'POST') return Response.json({});
-    if (/\/attachments\/att_rollbackrunbookhtml\/view(?:\?|$)/.test(path)) return Response.json({ text: HTML, html: VIEWER_HTML });
+    const preview = /\/attachments\/(att_rollbackrunbookhtml|att_largereporthtml)\/view(?:\?|$)/.exec(path);
+    if (preview) {
+      previewReads.push(preview[1]!);
+      return Response.json({ text: HTML_SOURCE, html: VIEWER_HTML });
+    }
     if (path.includes('/attachments')) return Response.json({ serverSession: 's', attachments: files, annotations });
     if (path.includes('/sessions')) return Response.json({ serverSession: 's', home: '/home/charlie', project: PROJECT, sessions: [] });
     return Response.json({});
@@ -210,8 +217,20 @@ test.skipIf(!hasDom)('an HTML attachment tile shows source and still opens the a
   await render([ROOT, agent(PLAN_ID, 3)]);
   const tile = button('data-plan-file="rollback-runbook.html"')!;
   expect(tile.textContent).toContain(HTML);
+  expect(tile.textContent).toContain('…');
+  expect(tile.textContent).not.toContain('column-overflow');
+  expect(tile.textContent).not.toContain('line-overflow');
   expect(tile.textContent).not.toContain(VIEWER_HTML);
   expect(tile.querySelector('iframe, img')).toBeNull();
   await act(async () => tile.click());
   expect(opened).toEqual([expect.objectContaining({ id: 'att_rollbackrunbookhtml' })]);
+});
+
+test.skipIf(!hasDom)('an HTML attachment tile skips an oversized preview and still opens the attachment', async () => {
+  await render([ROOT, agent(PLAN_ID, 0, { attachments: [file('large-report.html', PLAN_ID, 256 * 1024 + 1)] })]);
+  const tile = button('data-plan-file="large-report.html"')!;
+  expect(previewReads).toEqual([]);
+  expect(tile.querySelector('.ib-pc-thumb svg')).not.toBeNull();
+  await act(async () => tile.click());
+  expect(opened).toEqual([expect.objectContaining({ id: 'att_largereporthtml' })]);
 });

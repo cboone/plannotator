@@ -28,11 +28,9 @@ import { plural } from '../format';
 import { documentBlocks, extOf, isTable, pdfPageCount, tableRows } from '../wallFaceText';
 import { Icon } from '../icons';
 import { ArtifactDiagramFace } from './ArtifactDiagramFace';
-import { GuideFace, TextLines, previewOf, typeMark, typedIcon } from './ArtifactsView';
+import { GuideFace, TextLines, canReadTextPreview, previewOf, typeMark, typedIcon } from './ArtifactsView';
 import type { GuideArtifact } from '../artifacts';
 
-/** Text previews are read up to this size; a larger file keeps its card. */
-const TEXT_MAX = 256 * 1024;
 /** A PDF's pages are counted from its bytes up to this size. */
 const PDF_COUNT_MAX = 4 * 1024 * 1024;
 
@@ -40,9 +38,9 @@ const PDF_COUNT_MAX = 4 * 1024 * 1024;
 function useText(attachment: InboxAttachmentState | null, near: boolean, wanted: boolean): string | null {
   const source = useInboxFileSource();
   const [preview, setPreview] = useState<string | null>(null);
-  const small = !!attachment && (attachment.current?.size ?? attachment.size) <= TEXT_MAX;
+  const readable = !!attachment && canReadTextPreview(attachment);
   useEffect(() => {
-    if (!attachment || !near || !wanted || !small || attachment.unavailable?.code === 'attachment_changed_type') return;
+    if (!attachment || !near || !wanted || !readable) return;
     let cancelled = false;
     previewOf(source, attachment).then(
       (next) => !cancelled && setPreview(next),
@@ -51,7 +49,7 @@ function useText(attachment: InboxAttachmentState | null, near: boolean, wanted:
     return () => {
       cancelled = true;
     };
-  }, [near, wanted, small, attachment, source]);
+  }, [near, wanted, readable, attachment, source]);
   return preview;
 }
 

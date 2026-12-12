@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { TextLines, previewOf } from '../components/ArtifactsView';
+import { TextLines, canReadTextPreview, previewOf } from '../components/ArtifactsView';
 import { Viewer } from '@plannotator/ui/components/Viewer';
 import { parseMarkdownToBlocks } from '@plannotator/ui/utils/parser';
 import { INBOX_PLAN_EMPHASIS_RE, INBOX_PLAN_STEPS_MAX, inboxPlanStates, parseInboxPlanBlock, type InboxPlanState, type ParsedInboxPlan } from '@plannotator/core/inbox-actions';
@@ -309,8 +309,9 @@ function HtmlThumb({ file }: { file: InboxAttachmentState }) {
   const source = useInboxFileSource();
   const [preview, setPreview] = useState<string | null>(null);
   useEffect(() => {
-    let cancelled = false;
     setPreview(null);
+    if (!canReadTextPreview(file)) return;
+    let cancelled = false;
     previewOf(source, file).then(
       (text) => !cancelled && setPreview(text),
       () => {},
