@@ -152,10 +152,15 @@ export function useNear<T extends Element>(): [React.RefObject<T | null>, boolea
 
 /** Text previews are read up to this size; a larger file keeps its typed face. */
 const PREVIEW_MAX_BYTES = 256 * 1024;
-/** How many text previews the window keeps (the newest used; at most 256 KB each). */
+/** The window keeps the most recently used text previews. */
 const PREVIEW_CACHE_MAX = 48;
 /** Reads kept by file version: the grid opens, closes and scrolls back without reading again. */
 const previewCache = new Map<string, Promise<string>>();
+
+export function canReadTextPreview(attachment: InboxAttachmentState): boolean {
+  return (attachment.current?.size ?? attachment.size) <= PREVIEW_MAX_BYTES &&
+    attachment.unavailable?.code !== 'attachment_changed_type';
+}
 
 export function previewOf(source: InboxFileSource, attachment: InboxAttachmentState): Promise<string> {
   const version = readableVersion(attachment);
@@ -191,7 +196,7 @@ export function typedIcon(kind: InboxAttachmentKind): IconName {
 
 /** The first lines of a text file, as a document's face reads them: headings bold, nothing rendered. */
 export function TextLines({ text, code }: { text: string; code: boolean }) {
-  const lines = text.replace(/^﻿/, '').split(/\r?\n/).slice(0, 14).map((line) => (line.length > 160 ? `${line.slice(0, 160)}…` : line));
+  const lines = text.replace(/^﻿/, '').split(/\r?\n/, 14).map((line) => (line.length > 160 ? `${line.slice(0, 160)}…` : line));
   if (code) return <code className="ib-art-code">{lines.join('\n')}</code>;
   return (
     <span className="ib-art-page">
@@ -222,14 +227,14 @@ function FileFace({ artifact, near }: { artifact: FileArtifact; near: boolean })
   const [preview, setPreview] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const wantsText = kind === 'markdown' || kind === 'text' || kind === 'code' || kind === 'html' || kind === 'mermaid' || kind === 'graphviz';
-  const small = (attachment.current?.size ?? attachment.size) <= PREVIEW_MAX_BYTES;
+  const readable = canReadTextPreview(attachment);
   useEffect(() => {
     // Far off screen: the drawn preview goes, and the read stays cached.
     if (!near) {
       setPreview(null);
       return;
     }
-    if (!wantsText || !small || attachment.unavailable?.code === 'attachment_changed_type') return;
+    if (!wantsText || !readable) return;
     let cancelled = false;
     previewOf(source, attachment).then(
       (next) => !cancelled && setPreview(next),
@@ -238,7 +243,7 @@ function FileFace({ artifact, near }: { artifact: FileArtifact; near: boolean })
     return () => {
       cancelled = true;
     };
-  }, [near, wantsText, small, attachment]);
+  }, [near, wantsText, readable, attachment]);
   const typed = (
     <span className="ib-art-typed">
       <Icon name={typedIcon(kind)} size={26} />

@@ -1,0 +1,43 @@
+/**
+ * MessageBody renders the parts after a sent reply's text, including feedback, as read-only
+ * with the same links and SVG rendering as the message text.
+ */
+import type { ComponentProps } from 'react';
+import { Viewer } from '@plannotator/ui/components/Viewer';
+import type { Block } from '@plannotator/ui/types';
+import { NO_ANNOTATIONS, noop } from '../../thread/helpers';
+
+/** What the read-only parts share with the message's words. */
+export type SentPartLinks = Pick<
+  ComponentProps<typeof Viewer>,
+  'imageBaseDir' | 'onImageClick' | 'resolveLocalLink' | 'refRepo' | 'refUserLink'
+>;
+
+export function sentPartViewer(links: SentPartLinks, parts: Block[], markdown: string) {
+  return (
+    <Viewer
+      blocks={parts}
+      markdown={markdown}
+      annotations={NO_ANNOTATIONS}
+      onAddAnnotation={noop}
+      onSelectAnnotation={noop}
+      selectedAnnotationId={null}
+      allowImages={false}
+      mode="selection"
+      clickAWord={false}
+      taterMode={false}
+      maxWidth={null}
+      stickyActions={false}
+      disableCodePathValidation
+      imageBaseDir={links.imageBaseDir}
+      onImageClick={links.onImageClick}
+      resolveLocalLink={links.resolveLocalLink}
+      refRepo={links.refRepo}
+      refUserLink={links.refUserLink}
+      answerOnly
+      renderSvgFences
+      readOnly
+      questionDecisionLines={false}
+    />
+  );
+}
