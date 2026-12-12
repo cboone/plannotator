@@ -364,7 +364,7 @@ import { createInboxThreadTags } from "./inbox-thread-tags";
 import { createInboxTagsUsed, inboxTagsUsedIn, isInboxTagUse } from "./inbox-tags-used";
 import { createInboxProjectTagsRoute, farProjectTags } from "./inbox-project-tags";
 import { createInboxProjectTags } from "@plannotator/shared/inbox/project-tags";
-import { createInboxBoardColumnsRoute } from "./inbox-board-columns";
+import { createInboxBoardColumnsRoute, INBOX_BOARD_COLUMNS_PATH, INBOX_BOARD_COLUMNS_PLACE_PATH } from "./inbox-board-columns";
 import { createInboxBoardColumns } from "@plannotator/shared/inbox/board-columns";
 import { createInboxAgentFaces } from "./inbox-agent-faces";
 import { agentIconHeaders, createAgentIcons, createInboxAgentIcons, INBOX_AGENT_ICONS_DIR } from "./inbox-agent-icons";
@@ -9388,6 +9388,10 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
       // Tags on projects (project-tags.ts): the project's ⋯ → Add tag.
       const projectTagged = await projectTagsRoute(req, url);
       if (projectTagged) return projectTagged;
+      if (!boardAvailable && (path === "/api/inbox/cards" || path.startsWith("/api/inbox/cards/") ||
+        path === INBOX_BOARD_COLUMNS_PATH || path === INBOX_BOARD_COLUMNS_PLACE_PATH)) {
+        return json({ error: "The Board is disabled in this build.", code: "board_off" }, 409);
+      }
       // The Board's columns as the person names them (inbox-board-columns.ts): Edit columns, and a card put in one.
       const boardColumned = await boardColumnsRoute(req, url);
       if (boardColumned) return boardColumned;
@@ -9418,9 +9422,6 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
       if (fed) return fed;
 
       // The Board's cards (approval "inbox-board", step 1): the person's read and moves.
-      if (!boardAvailable && (path === "/api/inbox/cards" || path.startsWith("/api/inbox/cards/"))) {
-        return json({ error: "The Board is disabled in this build.", code: "board_off" }, 409);
-      }
       if (path === "/api/inbox/cards") {
         // Cards carry the person's notes: another site's read is refused, as on the other read routes.
         if (req.method === "GET") return crossSiteCardRead(req) ?? json(url.searchParams.get("machines") === "1" ? await mergedCardsModel(url) : cardsModel(url));

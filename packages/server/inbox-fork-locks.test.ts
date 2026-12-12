@@ -90,6 +90,13 @@ test("the fork advertises plan decisions to linked machines without advertising 
   expect(self?.marks).not.toContain("cards-move");
 });
 
+test.each(["/api/inbox/board/columns", "/api/inbox/board/columns/place"])("the fork refuses writes to %s", async (path) => {
+  const w = await world({ inboxBoard: true });
+  const answer = await w.post(path, { serverSession: w.server.serverSession });
+  expect(answer.status).toBe(409);
+  expect(await answer.json()).toMatchObject({ code: "board_off" });
+});
+
 test("Routines stay off with a saved true value and never add a login item", async () => {
   let adds = 0;
   const w = await world({ inboxScheduledThreads: true }, {
