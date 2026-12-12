@@ -66,7 +66,7 @@ test("the fork refuses Board reads, writes and an old card tool call", async () 
     expect(answer.status).toBe(409);
     expect(await answer.json()).toMatchObject({ code: "board_off" });
   }
-  for (const suffix of ["", "/crd_saved", "/seen", "/dropped/seen", "/marks"]) {
+  for (const suffix of ["", "/crd_saved", "/move", "/seen", "/dropped/seen", "/marks"]) {
     const answer = await w.post("/api/inbox/cards" + suffix, {});
     expect(answer.status).toBe(409);
     expect(await answer.json()).toMatchObject({ code: "board_off" });
@@ -77,6 +77,17 @@ test("the fork refuses Board reads, writes and an old card tool call", async () 
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "card", arguments: {} } }),
   });
   expect(await answer.json()).toMatchObject({ result: { isError: true, content: [{ text: expect.stringContaining("board_off") }] } });
+});
+
+test("the fork advertises plan decisions to linked machines without advertising bulk card moves", async () => {
+  const w = await world({ inboxBoard: true });
+  const { marks } = await (await w.get("/api/inbox/threads")).json();
+  const { machines } = await (await w.get("/api/inbox/machines")).json();
+  const self = machines.find((machine: { self: boolean }) => machine.self);
+  expect(marks).toContain("plan-decisions");
+  expect(marks).not.toContain("cards-move");
+  expect(self?.marks).toContain("plan-decisions");
+  expect(self?.marks).not.toContain("cards-move");
 });
 
 test("Routines stay off with a saved true value and never add a login item", async () => {
@@ -322,6 +333,7 @@ test("a linked Inbox cannot flip the locked capabilities, while a Checklist flip
     const base = "/api/inbox/m/" + peer;
     for (const [route, code] of [
       ["cards", "board_off"],
+      ["cards/move", "board_off"],
       ["scheduled", "routines_off"],
       ["ships", "code_review_off"],
       ["pulls/docket", "code_review_off"],

@@ -702,7 +702,7 @@ export function createInboxMachines(context: InboxMachinesContext) {
       drafts_held: 0,
       list_cursor: null,
       snoozes: true,
-      marks: [...INBOX_LINKED_MARKS],
+      marks: INBOX_LINKED_MARKS.filter((mark) => INBOX_FORK_BOARD || mark !== "cards-move"),
       launch: null,
       message_deletions: true,
       link_through: linkThrough.view(),
