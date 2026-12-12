@@ -20,6 +20,7 @@
 :root:not(.light) .ib-pc-file[data-plan-full] .ib-pc-fi { color: oklch(0.82 0.09 285); }
 .ib-pc-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .ib-pc-thumb { position: relative; }
+.ib-pc-thumb .ib-art-code { padding: 3px; }
 .ib-pc-ft { display: flex; flex-direction: column; min-width: 0; }
 .ib-pc-fn { min-width: 0; overflow: hidden; font-size: var(--ib-fs-14, 14px); font-weight: 600; line-height: 1.35; white-space: nowrap; }
 .ib-pc-fl { overflow: hidden; font-size: var(--ib-fs-12-5, 12.5px); line-height: 1.35; color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }

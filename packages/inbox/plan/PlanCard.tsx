@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { PageFrame, previewOf } from '../components/ArtifactsView';
+import { TextLines, previewOf } from '../components/ArtifactsView';
 import { Viewer } from '@plannotator/ui/components/Viewer';
 import { parseMarkdownToBlocks } from '@plannotator/ui/utils/parser';
 import { INBOX_PLAN_EMPHASIS_RE, INBOX_PLAN_STEPS_MAX, inboxPlanStates, parseInboxPlanBlock, type InboxPlanState, type ParsedInboxPlan } from '@plannotator/core/inbox-actions';
@@ -304,21 +304,22 @@ export function titleParts(title: string): React.ReactNode[] {
 const codeParts = (text: string, key: number): React.ReactNode[] =>
   text.split(/(`[^`]+`)/).filter((part) => part !== '').map((part, i) => (/^`[^`]+`$/.test(part) ? <code key={`${key}-${i}`}>{part.slice(1, -1)}</code> : part));
 
-/** An html file's tile: its page drawn small, as the Artifacts page draws it (no script, no pointer); its kind icon until read or when it cannot be. */
+/** An HTML file's tile shows its source once read. */
 function HtmlThumb({ file }: { file: InboxAttachmentState }) {
   const source = useInboxFileSource();
-  const [html, setHtml] = useState<string | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
   useEffect(() => {
     let cancelled = false;
+    setPreview(null);
     previewOf(source, file).then(
-      (preview) => !cancelled && setHtml(preview.html ?? preview.text),
+      (text) => !cancelled && setPreview(text),
       () => {},
     );
     return () => {
       cancelled = true;
     };
   }, [source, file]);
-  return html ? <PageFrame html={html} /> : <Icon name={iconOf(file)} size={16} />;
+  return preview ? <TextLines text={preview} code /> : <Icon name={iconOf(file)} size={16} />;
 }
 
 /** A click on a folded step opens it, unless it ended a selection of its words (a comment starts that way) or hit a link. */

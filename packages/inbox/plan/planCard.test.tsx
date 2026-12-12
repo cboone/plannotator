@@ -39,6 +39,7 @@ const BODY = [
 ].join('\n');
 
 const NAMES = ['import-times.png', 'rollback-runbook.html', 'backup-move-plan.md', 'restore-drill.log', 'cron-diff.patch', 'status-page-note.md'];
+const HTML = '<img src="https://example.invalid/rollback.png">';
 const kindOf = (name: string) => (name.endsWith('.png') ? 'image' : name.endsWith('.html') ? 'html' : name.endsWith('.md') ? 'markdown' : 'text');
 const file = (name: string, message = PLAN_ID) =>
   ({ id: `att_${name.replace(/\W/g, '')}`, message_id: message, path: `/work/harbor/${name}`, named_path: null, name, kind: kindOf(name), size: 1200, sent_at: AT, sent_mtime: AT, current: null, changed_since_sent: false, unavailable: null }) as never;
@@ -78,6 +79,7 @@ beforeEach(() => {
       return Response.json({ message_id: PLAN_ID, questions: [], reply: null, replayed: false });
     }
     if (init?.method === 'POST') return Response.json({});
+    if (/\/attachments\/att_rollbackrunbookhtml\/view(?:\?|$)/.test(path)) return Response.json({ text: HTML, html: HTML });
     if (path.includes('/attachments')) return Response.json({ serverSession: 's', attachments: files, annotations });
     if (path.includes('/sessions')) return Response.json({ serverSession: 's', home: '/home/charlie', project: PROJECT, sessions: [] });
     return Response.json({});
@@ -201,4 +203,13 @@ test.skipIf(!hasDom)('tiles: one, three or six files, the full plan first, shown
     host?.remove();
     opened = [];
   }
+});
+
+test.skipIf(!hasDom)('an HTML attachment tile shows source and still opens the attachment', async () => {
+  await render([ROOT, agent(PLAN_ID, 3)]);
+  const tile = button('data-plan-file="rollback-runbook.html"')!;
+  expect(tile.textContent).toContain(HTML);
+  expect(tile.querySelector('iframe, img')).toBeNull();
+  await act(async () => tile.click());
+  expect(opened).toHaveLength(1);
 });
