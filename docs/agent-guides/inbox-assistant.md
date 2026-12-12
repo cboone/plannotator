@@ -4,6 +4,9 @@ The person writes a New message to "Inbox assistant" and an agent of their choic
 
 ### The switch
 
+The fork's agent-launch hold hides the Inbox assistant and disables its routes
+and command.
+
 Settings → Capabilities → Experimental → "Inbox assistant" (`assistant/AssistantSwitchRow.tsx`, after Coordinator), saved as config.json `{ "experimental": { "assistant": true } }` through `POST /api/inbox/settings` `{ experimental: { assistant } }` (`saveExperimental` in `inbox.ts`; `EXPERIMENTAL_FEATURES.assistant` in `packages/shared/config.ts`). Off by default. This computer's own, as Coordinator's: not in the capabilities linked computers share, and not in `plannotator inbox capability`. `PLANNOTATOR_EXPERIMENTAL=assistant` (or `-assistant`) still decides over it: the row is then locked and says so, and a save answers `409 experimental_env_decides`. The settings answer's `experimental.assistant` is `{ on, env }`, on or off, and the `capabilities` frame carries it (`experimentalOfFrame`), so every window follows a flip. Turning it off stops its background runs (`switched` in the router): the run with no message, and a message's run, whose words then go to the person ("It was turned off before it picked a place."). Off:
 
 - every `/api/inbox/assistant` route answers `404 assistant_off`;

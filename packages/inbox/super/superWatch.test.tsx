@@ -17,6 +17,24 @@ const { SUPER_WORDS: W } = (hasDom ? await import('./words') : {}) as typeof imp
 
 useCurateWorld();
 
+test.skipIf(!hasDom)('the owning Inbox can hold scheduled checks while GitHub events remain available', async () => {
+  const inner = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input) === inboxUrl('/super')) {
+      return Response.json({ super: [], counts: {}, modes: ['every'], watches: false });
+    }
+    return inner(input, init);
+  }) as typeof fetch;
+  adoptSuperOn(true);
+  await openNew();
+  await settle();
+  expect($('[data-super-source="local"]')).toBeNull();
+  await click($('[data-super-source="github"]'));
+  await click($('[data-super-value="listen"]'));
+  expect($$('[data-super-reason]').length).toBeGreaterThan(0);
+  expect($$('[data-super-every]')).toEqual([]);
+});
+
 // PagerDuty: an app Composio has tools for and no triggers.
 beforeEach(() => {
   if (!hasDom) return;

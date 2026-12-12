@@ -4,6 +4,10 @@ Super Threads bring external event streams (native GitHub notifications + any tr
 
 ## Experimental switch
 
+The fork's agent-launch hold disables scheduled watches. `GET /api/inbox/super`
+reports `watches: false`, so the window omits the schedule choices. Super Threads
+can still listen for GitHub and Composio events.
+
 Gated behind the experimental switch `super` (`PLANNOTATOR_EXPERIMENTAL=super`, config.json `experimental.super`, off by default; Settings → Capabilities → Experimental). While off:
 
 - Every `/api/inbox/super` and `/api/inbox/super/*` route answers `404 { error: "Super threads are off on this computer.", code: "super_threads_off" }`.

@@ -64,7 +64,7 @@ const draftOf = (starter: Starter | null, reach: SuperDraft['reach'], app: Inbox
 export function NewSuperThread() {
   const id = useId();
   const phone = usePhone();
-  const { github, curate } = useSuperThreads(true);
+  const { github, curate, watches } = useSuperThreads(true);
   const [step, setStep] = useState<1 | 2>(1);
   // Where the second step came from (a source or a ready-made one) and what it holds.
   const [from, setFrom] = useState<string | null>(null);
@@ -203,7 +203,7 @@ export function NewSuperThread() {
                     </span>
                   </button>
                 )}
-                <button type="button" className="sp-src" onClick={() => go(LOCAL, null)} data-super-source={LOCAL} data-super-pick={LOCAL}>
+                {watches && <button type="button" className="sp-src" onClick={() => go(LOCAL, null)} data-super-source={LOCAL} data-super-pick={LOCAL}>
                   <span className="sp-src-mk" aria-hidden="true">
                     <Icon name="terminal" size={20} />
                   </span>
@@ -211,7 +211,7 @@ export function NewSuperThread() {
                     <b>{W.onComputer}</b>
                     <span>{W.onComputerWhat}</span>
                   </span>
-                </button>
+                </button>}
               </div>
               <p className="sp-hd sp-hd2">{W.startersTitle}</p>
               <div className="sp-tpls">

@@ -71,6 +71,7 @@ export async function superThreadsRoute(
         super: superRows,
         counts: superThreads.counts(),
         modes: superThreads.modes,
+        watches: superThreads.watches,
         sources: { github: gh, composio },
       });
     }

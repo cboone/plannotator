@@ -3925,7 +3925,7 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
   /** `super` (`PLANNOTATOR_EXPERIMENTAL=super`), off by default, local-only while Step 1 proves storage and pacing. */
   const superThreadsOn = () => resolveExperimental(loadConfig(), "super");
   /** `assistant` (docs/agent-guides/inbox-assistant.md), off by default: the Inbox assistant. */
-  const assistantOn = () => resolveExperimental(loadConfig(), "assistant");
+  const assistantOn = () => INBOX_FORK_LAUNCH && resolveExperimental(loadConfig(), "assistant");
   /** Super Thread readers and the Inbox assistant's agent are woken through one queue (`superThreads.curateWakes`). */
   const readerWakesOn = () => superThreadsOn() || assistantOn();
   /** The message is in a live coordinator's chat, with the switch on (its replies keep no tags). Off: nothing is read. */
@@ -4742,7 +4742,7 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
     // Super Threads (Step 1: hidden behind experimental.super / PLANNOTATOR_EXPERIMENTAL=super).
     super: { on: superThreadsOn(), env: parseExperimentalEnv("super") ?? null },
     // The Inbox assistant (inbox-assistant.md): its Settings row; on, its Settings section and New message's To row. This computer's own.
-    assistant: { on: assistantOn(), env: parseExperimentalEnv("assistant") ?? null },
+    ...(INBOX_FORK_LAUNCH ? { assistant: { on: assistantOn(), env: parseExperimentalEnv("assistant") ?? null } } : {}),
   });
 
   /**
@@ -4761,7 +4761,7 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
     const change: { grid?: boolean; swarm?: boolean; threadPane?: boolean; coordinator?: boolean; super?: boolean; assistant?: boolean } = {};
     for (const [key, on] of named as [keyof typeof switches, boolean][]) {
       const [feature, configKey, words] = switches[key];
-      if (key === "coordinator" && on && !INBOX_FORK_LAUNCH) {
+      if ((key === "coordinator" || key === "assistant") && on && !INBOX_FORK_LAUNCH) {
         throw new InboxError("launch_off", "Starting agents is disabled in this build.");
       }
       // The env var decides (like PLANNOTATOR_INBOX_TAILSCALE): saving to config.json would change nothing.
@@ -6475,6 +6475,7 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
     dataDir,
     store,
     on: superThreadsOn,
+    watches: INBOX_FORK_LAUNCH,
     resolveProject,
     curateSessionDeliver:
       options.superCurateSessionDeliver ??
@@ -6510,7 +6511,7 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
           }
           // `own:<name>` never reaches the launch engine (inbox-launch-start-in.ts); the reader starts in the background.
           if (curator.start_in && !isInboxStartInOwn(curator.start_in)) target.start_in = curator.start_in;
-          return launch.startEphemeral({ superThreadId, target, name, promptText, resolveProject, ...(watch ? { watch } : {}) });
+          return launch.startEphemeral({ superThreadId, target, name, promptText, resolveProject, watch });
         },
         stopEphemeral: (launchId) => launch.stopEphemeral(launchId),
       },

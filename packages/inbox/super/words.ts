@@ -70,6 +70,7 @@ export const SUPER_WORDS = {
   appConnectOpened: (app: string) => `${app}'s sign-in is open in a new tab.`,
   appListenPick: 'Pick what to listen for',
   appTriggersUnread: 'Could not read what this app can send.',
+  appTriggersNone: 'This app sends no events.',
   perItemApp: 'One per item',
   perItemAppWhat: 'Each item gets its own thread; news about it lands there.',
   sourcesTitle: 'Start from one of your sources',

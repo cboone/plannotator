@@ -147,6 +147,8 @@ export function createInboxSuperThreads(deps: {
   store: InboxStore;
   /** Hidden experimental switch (`experimental.super` / `PLANNOTATOR_EXPERIMENTAL=super`): nothing polls or writes while off. */
   on: () => boolean;
+  /** Whether this build permits the agent starts required by scheduled watches. */
+  watches?: boolean;
   resolveProject: (path: string) => Promise<InboxProject>;
   ledger?: InboxSuperEventLedger;
   curateWakes?: SuperCurateWakes;
@@ -188,6 +190,10 @@ export function createInboxSuperThreads(deps: {
   log?: (line: string) => void;
 }) {
   const { store } = deps;
+  const watches = deps.watches ?? true;
+  const requireWatches = () => {
+    if (!watches) throw new InboxError("launch_off", "Starting agents is disabled in this build.");
+  };
   const now = deps.now ?? Date.now;
   const log = deps.log ?? (() => {});
   const iso = () => new Date(now()).toISOString();
@@ -708,13 +714,14 @@ export function createInboxSuperThreads(deps: {
     return Object.keys(out).length > 0 ? out : undefined;
   };
 
-  /** Validate one trigger entry (`github` or `composio`). */
+  /** Validate a GitHub, Composio or scheduled watch trigger. */
   const parseOneTrigger = (value: unknown): InboxSuperTrigger => {
     if (!value || typeof value !== "object" || Array.isArray(value)) {
       throw new InboxError("validation_error", "triggers[]: expected { kind: 'github' | 'composio', ... }.", { field: "triggers" });
     }
     const v = value as Record<string, unknown>;
     if (v.kind === "watch") {
+      requireWatches();
       const what = typeof v.what === "string" ? v.what.replace(/\r\n?/g, "\n").trim().slice(0, PROMPT_MAX) : "";
       if (!what) throw new InboxError("validation_error", "triggers[].what: say what to watch.", { field: "triggers" });
       const every = v.every_minutes === undefined ? SUPER_WATCH_DEFAULT_MINUTES : v.every_minutes;
@@ -2173,7 +2180,7 @@ export function createInboxSuperThreads(deps: {
   /** Called by Routines' shared 30s clock (`inbox-scheduled.ts`). */
   const tick = (): void => {
     if (!deps.on()) return watch.stopAll();
-    watch.tick();
+    if (watches) watch.tick();
     const currentNow = now();
     if (currentNow - lastPruneAt > PRUNE_EVERY_MS) {
       lastPruneAt = currentNow;
@@ -2203,6 +2210,7 @@ export function createInboxSuperThreads(deps: {
     curateWakes,
     curator: curatorEngine,
     modes: ["every", "needs_me"] as readonly InboxSuperReach[],
+    watches,
 
     list(): InboxSuperRow[] {
       return store.scheduledThreads().filter(hasTriggers).map((r) => rowOf(r));
@@ -2346,7 +2354,10 @@ export function createInboxSuperThreads(deps: {
       if (input.start_in !== undefined) patch.start_in = parseStartIn(input.start_in, "start_in");
       if (input.prompt !== undefined) patch.prompt = typeof input.prompt === "string" ? input.prompt.trim().slice(0, PROMPT_MAX) : "";
       if (input.enabled !== undefined) patch.enabled = Boolean(input.enabled);
-      if ((patch.triggers ?? prev.triggers ?? []).some((t) => t.kind === "watch")) patch.reach = "every";
+      if ((patch.triggers ?? prev.triggers ?? []).some((t) => t.kind === "watch")) {
+        if (patch.enabled) requireWatches();
+        patch.reach = "every";
+      }
 
       const nextReach = patch.reach ?? prev.reach ?? "every";
       const nextPrompt = patch.prompt ?? prev.prompt;
@@ -2452,6 +2463,7 @@ export function createInboxSuperThreads(deps: {
 
     setOn(id: string, on: boolean): InboxSuperRow {
       const prev = found(id);
+      if (on && watchTriggerOf(prev)) requireWatches();
       const at = iso();
       const saved = store.putScheduledThread({
         ...prev,

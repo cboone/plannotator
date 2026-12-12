@@ -5,6 +5,7 @@
  * `POST /api/inbox/assistant/decide`. Only the agent the Inbox started as the assistant is told of it, in its prompt;
  * it is in no help text. Completely inert (never starts the Inbox) while the experimental switch `assistant` is off.
  */
+import { INBOX_FORK_LAUNCH } from "@plannotator/core/inbox-types";
 import { loadConfig, resolveExperimental } from "@plannotator/shared/config";
 import { inboxEnsureFailedWords, type InboxRegistryEntry } from "@plannotator/shared/inbox/registry";
 import { localRouteFetch, type InboxRouteFetch } from "./inbox-route-fetch";
@@ -43,7 +44,7 @@ export async function runInboxAssistantCommand(
 ): Promise<number> {
   const out = deps.out ?? writeWholeToStdout;
   const err = deps.err ?? ((text: string) => void process.stderr.write(text));
-  if (!(deps.on ?? (() => resolveExperimental(loadConfig({ quiet: true }), "assistant")))()) {
+  if (!(deps.on ?? (() => INBOX_FORK_LAUNCH && resolveExperimental(loadConfig({ quiet: true }), "assistant")))()) {
     err("assistant_off: The Inbox assistant is off on this computer.\n");
     return 1;
   }

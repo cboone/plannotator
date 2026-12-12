@@ -124,7 +124,7 @@ const Tick = ({ on }: { on: boolean }) => <span className="sp-tick">{on && <Icon
  */
 export function NewSuperRows({ draft, set, popup, tryIt: withTry = true, readerState = null, after }: { draft: SuperDraft; set: (change: Partial<SuperDraft>) => void; popup: Popup; tryIt?: boolean; readerState?: CurateReaderState | null; after?: ReactNode }) {
   const ids = useId();
-  const { curate } = useSuperThreads();
+  const { curate, watches } = useSuperThreads();
   const agentMode = draft.reach === 'needs_me';
   // A try's matches are for the filters it ran with (`key`): changing them puts the hint back.
   const key = JSON.stringify(superInputOfDraft(draft).triggers);
@@ -187,7 +187,7 @@ export function NewSuperRows({ draft, set, popup, tryIt: withTry = true, readerS
       </span>
       <div className="sp-rv">
         {draft.app ? (
-          <AppListen slug={draft.app.slug} picked={draft.reasons} toggle={toggle} labelledBy={`${ids}-l`} popup={popup} watch={draft.watch ?? null} every={every} />
+          <AppListen slug={draft.app.slug} picked={draft.reasons} toggle={toggle} labelledBy={`${ids}-l`} popup={popup} watch={draft.watch ?? null} every={watches ? every : undefined} />
         ) : (
         <ValueMenu text={draft.watch ? W.checkEvery(draft.watch.every) : reasonsSaid(draft.reasons)} labelledBy={`${ids}-l`} kind="listen" popup={popup}>
           {!draft.local && SUPER_REASONS.map((r) => {
@@ -201,8 +201,8 @@ export function NewSuperRows({ draft, set, popup, tryIt: withTry = true, readerS
               </Menu.CheckboxItem>
             );
           })}
-          {!draft.local && <Menu.Separator className="ib-pm-sep" />}
-          <ScheduleItems watch={draft.watch ?? null} every={every} />
+          {watches && !draft.local && <Menu.Separator className="ib-pm-sep" />}
+          {watches && <ScheduleItems watch={draft.watch ?? null} every={every} />}
         </ValueMenu>
         )}
       </div>
@@ -296,7 +296,7 @@ function ScheduleItems({ watch, every }: { watch: { every: number } | null; ever
  * Listen for, for a Composio app: its own triggers (read once per app), a checkbox each, then "On a schedule"; none
  * picked holds Start. An app with no triggers offers only the schedule, and starts on it (`every`, the default).
  */
-function AppListen({ slug, picked, toggle, labelledBy, popup, watch, every }: { slug: string; picked: readonly string[]; toggle: (slug: string) => void; labelledBy: string; popup: Popup; watch: { every: number } | null; every: (minutes: number) => void }) {
+function AppListen({ slug, picked, toggle, labelledBy, popup, watch, every }: { slug: string; picked: readonly string[]; toggle: (slug: string) => void; labelledBy: string; popup: Popup; watch: { every: number } | null; every?: (minutes: number) => void }) {
   const [read, setRead] = useState<{ slug: string; triggers: InboxComposioTriggerType[] | null } | null>(null);
   useEffect(() => {
     let live = true;
@@ -312,9 +312,10 @@ function AppListen({ slug, picked, toggle, labelledBy, popup, watch, every }: { 
   // No triggers to push events: checking on a schedule is what Listen for becomes.
   const none = read?.slug === slug && read.triggers?.length === 0;
   useEffect(() => {
-    if (none && !watch) every(WATCH_EVERY[1]!);
+    if (none && !watch) every?.(WATCH_EVERY[1]!);
   }, [none, watch, every]);
   if (triggers === null && !watch) return <span className="sp-note">{W.appTriggersUnread}</span>;
+  if (none && !every && !watch) return <span className="sp-note">{W.appTriggersNone}</span>;
   const names = (triggers ?? []).filter((t) => picked.includes(t.slug)).map((t) => t.name);
   return (
     <ValueMenu text={watch ? W.checkEvery(watch.every) : names.length ? names.join(', ') : W.appListenPick} labelledBy={labelledBy} kind="listen" wide popup={popup}>
@@ -329,8 +330,8 @@ function AppListen({ slug, picked, toggle, labelledBy, popup, watch, every }: { 
           </Menu.CheckboxItem>
         );
       })}
-      {(triggers ?? []).length > 0 && <Menu.Separator className="ib-pm-sep" />}
-      <ScheduleItems watch={watch} every={every} />
+      {every && (triggers ?? []).length > 0 && <Menu.Separator className="ib-pm-sep" />}
+      {every && <ScheduleItems watch={watch} every={every} />}
     </ValueMenu>
   );
 }

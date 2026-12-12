@@ -34,6 +34,7 @@ export interface SuperSnapshot {
   error: string | null;
   /** The server reads events with an agent (`modes` has `needs_me`, curateApi.ts): only then is "An agent curates" offered. */
   curate: boolean;
+  watches: boolean;
 }
 
 /**
@@ -49,7 +50,7 @@ export type SuperInput = {
 } & ({ reach: 'every'; agent?: string; model?: string; effort?: string } | CurateInput);
 
 const NO_COUNTS: Counts = {};
-const EMPTY: SuperSnapshot = { records: null, github: null, counts: NO_COUNTS, error: null, curate: false };
+const EMPTY: SuperSnapshot = { records: null, github: null, counts: NO_COUNTS, error: null, curate: false, watches: false };
 let snap: SuperSnapshot = EMPTY;
 let reading: Promise<void> | null = null;
 let again = false;
@@ -63,7 +64,7 @@ const emit = (next: Partial<SuperSnapshot>) => {
   for (const listener of [...listeners]) listener();
 };
 
-type ListWire = { super?: SuperRecord[]; counts?: Record<string, InboxSuperCountEntry>; sources?: { github?: SuperGitHub }; modes?: unknown };
+type ListWire = { super?: SuperRecord[]; counts?: Record<string, InboxSuperCountEntry>; sources?: { github?: SuperGitHub }; modes?: unknown; watches?: boolean };
 
 /** Read the records (one read at a time; a call during a read reads once more after it). */
 export function readSuperThreads(): Promise<void> {
@@ -74,7 +75,7 @@ export function readSuperThreads(): Promise<void> {
   reading = (async () => {
     try {
       const wire = await get<ListWire>(inboxUrl('/super'));
-      emit({ records: wire.super ?? [], github: wire.sources?.github ?? null, counts: { ...snap.counts, ...(wire.counts ?? {}) }, error: null, curate: curateSupportedOf(wire) });
+      emit({ records: wire.super ?? [], github: wire.sources?.github ?? null, counts: { ...snap.counts, ...(wire.counts ?? {}) }, error: null, curate: curateSupportedOf(wire), watches: wire.watches !== false });
     } catch (error) {
       emit({ error: error instanceof Error ? error.message : String(error) });
     } finally {
