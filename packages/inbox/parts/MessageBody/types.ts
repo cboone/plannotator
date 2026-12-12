@@ -83,6 +83,8 @@ export interface MessageBodyProps {
   renderReplacedCard?: (key: string, number: number) => React.ReactNode | undefined;
   /** The "Replaces …" line under a question's prompt, or null. */
   renderReplacesLine?: (key: string) => React.ReactNode;
+  /** An agent's `:::plan` (plan/PlanCard.tsx): the host's plan card in place of the block; its steps' words take comments. */
+  renderPlan?: (block: { startLine: number; directiveKind?: string }) => React.ReactNode | undefined;
   /**
    * Action items (approval "action-items-checklist"): each run of adjacent
    * `:::action` blocks (blank lines between them only) is drawn as one card
@@ -90,8 +92,6 @@ export interface MessageBodyProps {
    * `recordFor` names the record a block draws (null: the block stays text
    * and ends the run); `render` draws a run's records, in body order.
    */
-  /** An agent's `:::plan` (plan/PlanCard.tsx): the host's plan card in place of the block; its steps' words take comments. */
-  renderPlan?: (block: { startLine: number; directiveKind?: string }) => React.ReactNode | undefined;
   renderActions?: {
     recordFor: (block: { startLine: number; content: string }) => InboxQuestion | null;
     render: (records: InboxQuestion[]) => React.ReactNode;

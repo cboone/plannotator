@@ -20,13 +20,10 @@ import { childEnv } from "@plannotator/shared/child-env";
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-/** Which store holds the values, and its words for the card. */
+/** Which store holds the values. */
 export type InboxSecretStoreKind = "keychain" | "secret-service" | "dpapi" | "file";
 
-/**
- * Where a saved value is kept, as the card says it after Save ("Saved 10:12 AM · in your Keychain"). `own`: the
- * computer's own window ("your Keychain"); a phone or a linked machine names the computer, so its store is "its".
- */
+/** The storage location in user-facing text. `own` means the current computer. */
 export function inboxSecretStorePlace(kind: InboxSecretStoreKind, own: boolean): string {
   const whose = own ? "your" : "its";
   return {
@@ -37,10 +34,7 @@ export function inboxSecretStorePlace(kind: InboxSecretStoreKind, own: boolean):
   }[kind];
 }
 
-/**
- * What Save does, in words, under every secret field: "Saved to your Mac's Keychain.", "Saved to Studio Mac's
- * Keychain." (a phone or a linked machine names the computer). The card adds that the agent never sees it.
- */
+/** Where a value was saved, with the name of the computer that stored it. */
 export function inboxSecretKeptWords(kind: InboxSecretStoreKind, computer: string): string {
   const whose = computer.endsWith("s") ? `${computer}'` : `${computer}'s`;
   return {

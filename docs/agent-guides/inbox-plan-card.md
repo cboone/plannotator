@@ -78,4 +78,10 @@ Start writes the plan's steps as the agent session's checklist in the thread, al
 
 ### The card in the document
 
-The card is the Viewer's `renderDirectiveBlock` for `:::plan`; `directiveBlockTextComments` keeps it out of `annotation-exclude`, so the person comments on a step's words as on any text, and the card marks its own chrome (band, tiles, buttons, captions) `annotation-exclude`. The tiles are the message's attachments, the full plan first ("Full plan", its comment count after " · "); a tile's comments read ", 1 comment" after its size, and only "3 comments" on a narrow card. An HTML file's tile shows its page, as the Artifacts page does.
+The card is the Viewer's `renderDirectiveBlock` for `:::plan`.
+`directiveBlockTextComments` keeps the steps available for text comments.
+The card marks its band, tiles, buttons and captions `annotation-exclude`.
+The tiles show the message's attachments with the full plan first. Its comment
+count follows "Full plan" after " · ". Other tiles show the count after their
+size, or the count alone on a narrow card. An HTML tile previews the source, as
+on the Artifacts page. Open the tile to view the attachment.
