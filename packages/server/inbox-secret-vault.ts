@@ -34,7 +34,7 @@ export function inboxSecretStorePlace(kind: InboxSecretStoreKind, own: boolean):
   }[kind];
 }
 
-/** Where a value was saved, with the name of the computer that stored it. */
+/** Describes where the value was saved. The file fallback omits the computer name. */
 export function inboxSecretKeptWords(kind: InboxSecretStoreKind, computer: string): string {
   const whose = computer.endsWith("s") ? `${computer}'` : `${computer}'s`;
   return {
