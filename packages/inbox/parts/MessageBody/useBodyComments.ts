@@ -80,5 +80,20 @@ export function useBodyComments({ comments, message, blocks, onPick }: Pick<Mess
       for (const a of fresh) painted.current.delete(a.id);
     };
   }, [commentsOn, commentList]);
-  return { viewerRef, commentList, selectedBadge, selectBadge, commentsRef, addComment, restoreReport, sideButton, side, answerQuestion };
+  // A fold that opened (revealedText.ts): a comment whose words it shows and that has no highlight in it is drawn again.
+  const repaintRevealed = useCallback((root: HTMLElement) => {
+    const words = flatWords(root.textContent ?? '');
+    const lost = (commentsRef.current?.annotations ?? []).filter((a) => {
+      if (!painted.current.has(a.id) || !annotationOwnsHighlight(a) || a.diagramAnchor || a.htmlBlockAnchor != null) return false;
+      const quote = flatWords(a.originalText);
+      return quote !== '' && words.includes(quote) && !root.querySelector(`[data-bind-id="${CSS.escape(a.id)}"]`);
+    });
+    if (lost.length === 0) return;
+    viewerRef.current?.applySharedAnnotations(lost);
+    commentsRef.current?.onPainted?.();
+  }, []);
+  return { viewerRef, commentList, selectedBadge, selectBadge, commentsRef, addComment, restoreReport, sideButton, side, answerQuestion, repaintRevealed };
 }
+
+/** Words with their spacing closed up, as a highlight's quote is compared with the page's text. */
+const flatWords = (text: string): string => text.replace(/\s+/g, ' ').trim();

@@ -24,6 +24,7 @@ import { INBOX_ACTION_EXAMPLE, INBOX_ACTION_GUIDE } from '../../../../packages/c
 import {
   INBOX_ANSWERS_WAKE_LINE,
   INBOX_ASK_RECOGNISE_RULE,
+  INBOX_PROACTIVE_RULE,
   INBOX_FILLED_ARGUMENTS,
   INBOX_FOLLOW_THROUGH_RULE,
   INBOX_PICTURES_RULE,
@@ -217,6 +218,7 @@ export function buildLlmsInbox(): string {
     '- Thread steps exist only when the person turned them on in the Inbox\'s Settings → Capabilities. Then your tool lists a `steps` action, and `plannotator inbox --help` explains it.',
     '',
     QUESTION_AUTHORING_GUIDE.trimEnd().replace(/^## /m, '### '),
+    `- ${INBOX_PROACTIVE_RULE}`,
     `- ${INBOX_ASK_RECOGNISE_RULE}`,
     '',
     'Only in the Inbox, a question block can also carry these lines, each on its own line after the question:',
