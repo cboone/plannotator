@@ -152,7 +152,7 @@ export function useNear<T extends Element>(): [React.RefObject<T | null>, boolea
 
 /** Text previews are read up to this size; a larger file keeps its typed face. */
 const PREVIEW_MAX_BYTES = 256 * 1024;
-/** How many text previews the window keeps, newest used first. */
+/** The window keeps the most recently used text previews. */
 const PREVIEW_CACHE_MAX = 48;
 /** Reads kept by file version: the grid opens, closes and scrolls back without reading again. */
 const previewCache = new Map<string, Promise<string>>();

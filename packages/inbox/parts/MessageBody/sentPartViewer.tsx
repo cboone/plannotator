@@ -1,6 +1,6 @@
 /**
- * The sent reply's parts after the words (the rest, the feedback): read-only text, drawn by MessageBody with the
- * same links and SVG rendering as the message's own words.
+ * MessageBody renders the parts after a sent reply's text, including feedback, as read-only
+ * with the same links and SVG rendering as the message text.
  */
 import type { ComponentProps } from 'react';
 import { Viewer } from '@plannotator/ui/components/Viewer';

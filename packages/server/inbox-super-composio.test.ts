@@ -364,7 +364,6 @@ describe("Composio security: live-block injection prevention & user isolation", 
 
     for (const raw of samples) {
       const ev = normalizeComposioEvent(raw);
-      // The question parser finds no cards and the raw delimiters stay escaped.
       expect(parseInboxQuestionBlocks(ev.body)).toHaveLength(0);
       // Unescaped block delimiters must never appear anywhere in body.
       expect(ev.body).not.toContain(":::");

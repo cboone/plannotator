@@ -20,7 +20,6 @@ import { childEnv } from "@plannotator/shared/child-env";
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-/** Which store holds the values. */
 export type InboxSecretStoreKind = "keychain" | "secret-service" | "dpapi" | "file";
 
 /** The storage location in user-facing text. `own` means the current computer. */
