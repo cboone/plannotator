@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { shipMessage, type InboxShip } from "@plannotator/core/inbox-pull-handoff";
 import { INBOX_FORK_CODE_REVIEW } from "@plannotator/core/inbox-types";
 import { runInboxCapabilityCommand } from "../../apps/hook/server/inbox-capability-command";
+import { runInboxAssistantCommand } from "../../apps/hook/server/inbox-assistant-command";
 import { runInboxCoordinatorCommand } from "../../apps/hook/server/inbox-coordinator-command";
 import { runInboxReviewCommand } from "../../apps/hook/server/inbox-review-command";
 import { startInboxServer, type InboxServer, type InboxServerOptions } from "./inbox";
@@ -189,6 +190,46 @@ test("Coordinator cannot enable agent launches through settings, routes or CLI",
     out: unexpected, err: (line) => errors.push(line),
   })).toBe(1);
   expect(errors).toEqual([expect.stringContaining("launch_off")]);
+});
+
+test("the Inbox assistant stays hidden with a saved switch and refuses enablement", async () => {
+  const w = await world({ experimental: { assistant: true } });
+  const settings = await (await w.get("/api/inbox/settings")).json();
+  expect(settings.experimental).not.toHaveProperty("assistant");
+  expect(await (await w.get("/api/inbox/assistant")).json()).toMatchObject({ code: "assistant_off" });
+  const save = await w.post("/api/inbox/settings", { experimental: { assistant: true } });
+  expect(await save.json()).toMatchObject({ code: "launch_off" });
+  const errors: string[] = [];
+  expect(await runInboxAssistantCommand(["ast_test", "--session", "session", "--why", "It fits."], {
+    ensureRunning: async () => { throw new Error("Assistant reached the Inbox"); },
+    err: (line) => errors.push(line),
+  })).toBe(1);
+  expect(errors).toEqual([expect.stringContaining("assistant_off")]);
+});
+
+test("Super Threads advertise the watch hold and refuse new watch triggers", async () => {
+  const w = await world({ experimental: { super: true } }, { superGithubToken: async () => null });
+  const route = "/api/inbox/super";
+  expect(await (await w.get(route)).json()).toMatchObject({ watches: false });
+  const session = { serverSession: w.server.serverSession };
+  const triggers = [{ kind: "watch", what: "New events", every_minutes: 10 }];
+  const created = await w.post(route, { ...session, name: "Event feed", triggers: [{ kind: "github" }] });
+  expect(created.status).toBe(201);
+  const { super: feed } = await created.json();
+  for (const [path, input] of [[route, { name: "Scheduled check", triggers }], [route + "/" + feed.id, { triggers }]] as const) {
+    const result = await w.post(path, { ...session, ...input });
+    expect(await result.json()).toMatchObject({ code: "launch_off" });
+  }
+  expect(w.server.store.scheduledThreads()).toHaveLength(1);
+  expect(w.server.store.scheduledThreads()[0]?.triggers).toEqual([{ kind: "github" }]);
+
+  const existing = w.server.store.scheduledThread(feed.id)!;
+  w.server.store.putScheduledThread({ ...existing, triggers, enabled: false });
+  for (const [path, input] of [[route + "/" + feed.id, { enabled: true }], [route + "/" + feed.id + "/on", {}]] as const) {
+    const result = await w.post(path, { ...session, ...input });
+    expect(await result.json()).toMatchObject({ code: "launch_off" });
+  }
+  expect(w.server.store.scheduledThread(feed.id)?.enabled).toBe(false);
 });
 
 test("all four settings read off even when saved on, and launch entry points refuse", async () => {

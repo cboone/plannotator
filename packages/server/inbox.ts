@@ -3925,7 +3925,7 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
   /** `super` (`PLANNOTATOR_EXPERIMENTAL=super`), off by default, local-only while Step 1 proves storage and pacing. */
   const superThreadsOn = () => resolveExperimental(loadConfig(), "super");
   /** `assistant` (docs/agent-guides/inbox-assistant.md), off by default: the Inbox assistant. */
-  const assistantOn = () => resolveExperimental(loadConfig(), "assistant");
+  const assistantOn = () => INBOX_FORK_LAUNCH && resolveExperimental(loadConfig(), "assistant");
   /** Super Thread readers and the Inbox assistant's agent are woken through one queue (`superThreads.curateWakes`). */
   const readerWakesOn = () => superThreadsOn() || assistantOn();
   /** The message is in a live coordinator's chat, with the switch on (its replies keep no tags). Off: nothing is read. */
@@ -4741,27 +4741,27 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
     ...(INBOX_FORK_LAUNCH ? { coordinator: { on: coordinatorOn(), env: parseExperimentalEnv("coordinator") ?? null } } : {}),
     // Super Threads (Step 1: hidden behind experimental.super / PLANNOTATOR_EXPERIMENTAL=super).
     super: { on: superThreadsOn(), env: parseExperimentalEnv("super") ?? null },
-    // The Inbox assistant (inbox-assistant.md): only while on, so an Inbox with it off says nothing of it.
-    ...(assistantOn() ? { assistant: { on: true, env: parseExperimentalEnv("assistant") ?? null } } : {}),
+    // The Inbox assistant (inbox-assistant.md): its Settings row; on, its Settings section and New message's To row. This computer's own.
+    ...(INBOX_FORK_LAUNCH ? { assistant: { on: assistantOn(), env: parseExperimentalEnv("assistant") ?? null } } : {}),
   });
 
   /**
-   * Save `experimental: { grid?, swarm?, thread_pane?, coordinator?, super? }` (one switch or more). `validateOnly`: check and write nothing. An older window's Decision mode switch
+   * Save `experimental: { grid?, swarm?, thread_pane?, coordinator?, super?, assistant? }` (one switch or more). `validateOnly`: check and write nothing. An older window's Decision mode switch
    * (`experimental: { decision_mode }`) saves the new setting, as `decision_mode: { on }` does. Remove after one release.
    */
   const saveExperimental = (input: unknown, validateOnly = false) => {
-    const switches = { grid: ["grid", "grid", "Grid"], swarm: ["swarm", "swarm", "Swarm"], thread_pane: ["thread-pane", "threadPane", "Work and decisions"], coordinator: ["coordinator", "coordinator", "Coordinator"], super: ["super", "super", "Super threads"] } as const;
+    const switches = { grid: ["grid", "grid", "Grid"], swarm: ["swarm", "swarm", "Swarm"], thread_pane: ["thread-pane", "threadPane", "Work and decisions"], coordinator: ["coordinator", "coordinator", "Coordinator"], super: ["super", "super", "Super threads"], assistant: ["assistant", "assistant", "Inbox assistant"] } as const;
     const all = input && typeof input === "object" && !Array.isArray(input) ? Object.entries(input as Record<string, unknown>) : [];
     const legacy = all.find(([key]) => key === "decision_mode");
     const named = all.filter(([key]) => key !== "decision_mode");
     if (all.length === 0 || (legacy && typeof legacy[1] !== "boolean") || named.some(([key, value]) => !Object.hasOwn(switches, key) || typeof value !== "boolean")) {
-      throw new InboxError("validation_error", "experimental: { grid?: boolean, swarm?: boolean, thread_pane?: boolean, coordinator?: boolean, super?: boolean }.", { field: "experimental" });
+      throw new InboxError("validation_error", "experimental: { grid?: boolean, swarm?: boolean, thread_pane?: boolean, coordinator?: boolean, super?: boolean, assistant?: boolean }.", { field: "experimental" });
     }
     if (legacy) saveDecisionMode({ on: legacy[1] }, true);
-    const change: { grid?: boolean; swarm?: boolean; threadPane?: boolean; coordinator?: boolean; super?: boolean } = {};
+    const change: { grid?: boolean; swarm?: boolean; threadPane?: boolean; coordinator?: boolean; super?: boolean; assistant?: boolean } = {};
     for (const [key, on] of named as [keyof typeof switches, boolean][]) {
       const [feature, configKey, words] = switches[key];
-      if (key === "coordinator" && on && !INBOX_FORK_LAUNCH) {
+      if ((key === "coordinator" || key === "assistant") && on && !INBOX_FORK_LAUNCH) {
         throw new InboxError("launch_off", "Starting agents is disabled in this build.");
       }
       // The env var decides (like PLANNOTATOR_INBOX_TAILSCALE): saving to config.json would change nothing.
@@ -4784,6 +4784,8 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
       superThreads?.changed();
       scheduled.sync();
     }
+    // The Inbox assistant turned on or off (`switched` acts only on a change, as `gridWas` here): off stops its runs.
+    if (change.assistant !== undefined) assistant.switched();
     // Grid turned on or off: the linked machines are asked again with or without Grid's fields and looks.
     if (gridOn() !== gridWas) machines?.gridChanged();
     // Every window follows at once (its Settings switch, Grid's sidebar row, Decision mode).
@@ -6473,6 +6475,7 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
     dataDir,
     store,
     on: superThreadsOn,
+    watches: INBOX_FORK_LAUNCH,
     resolveProject,
     curateSessionDeliver:
       options.superCurateSessionDeliver ??
@@ -6494,7 +6497,7 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
     curateLauncher:
       options.superCurateLauncher ??
       {
-        startEphemeral: async ({ superThreadId, name, curator, promptText }) => {
+        startEphemeral: async ({ superThreadId, name, curator, promptText, watch }) => {
           const where = curator.folder;
           const target = (
             "project_id" in where
@@ -6508,7 +6511,7 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
           }
           // `own:<name>` never reaches the launch engine (inbox-launch-start-in.ts); the reader starts in the background.
           if (curator.start_in && !isInboxStartInOwn(curator.start_in)) target.start_in = curator.start_in;
-          return launch.startEphemeral({ superThreadId, target, name, promptText, resolveProject });
+          return launch.startEphemeral({ superThreadId, target, name, promptText, resolveProject, watch });
         },
         stopEphemeral: (launchId) => launch.stopEphemeral(launchId),
       },
@@ -6680,6 +6683,7 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
     on: coordinatorOn,
     coordinators,
     root: (threadId) => store.message(threadId),
+    owner: (threadId) => store.threadOwner(threadId),
     knownAgent: (host) => (INBOX_WAKING_HOSTS as readonly string[]).includes(host),
     projectExists: (id) => store.project(id) !== null,
     // The thread's newest launch is stopped, a session the person started there too: a stopped agent never reads working.
@@ -6780,6 +6784,8 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
     note: (c, to, body) => !!store.tellAsCoordinator(c.thread_id, { body, to, coordinator_note: { coordinator: c.id, name: coordinatorNoteName(c), host: to.host, kind: "watch" } }),
     // Its session ended: urgent news starts it again through the launch engine's respawn (coordinator-wake.ts).
     chatRun: (c) => launch.threadRun(c.thread_id)?.run ?? null,
+    // A chat whose agent the Inbox did not launch (a running session, an agent's own thread): never started by a note.
+    launched: (c) => !!store.message(c.thread_id)?.launch,
     wakePending: (c, session) => store.pendingReplies(session).some((m) => m.thread_id === c.thread_id && m.coordinator_note?.kind === "watch"),
     onNotRunning: () => heldStoppedSoon(),
     log: (line) => process.stderr.write(`${line}\n`),
